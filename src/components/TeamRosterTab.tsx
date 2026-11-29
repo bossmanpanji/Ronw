@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
+  Camera,
   Castle,
   Download,
   GripVertical,
@@ -47,6 +48,7 @@ import type {
 import { downloadTeamRosterCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
 import { MemberPickerModal } from './MemberPickerModal';
+import { PartyScreenshotModal } from './PartyScreenshotModal';
 import { PublishLineupModal } from './PublishLineupModal';
 import type { ToastData } from './Toast';
 
@@ -56,6 +58,7 @@ interface TeamRosterTabProps {
   parties: GuildLineupParty[];
   partySlots: GuildLineupPartySlot[];
   leaveBySignupId?: Map<string, GuildEventLeave>;
+  guildLogoUrl?: string | null;
   isLoading: boolean;
   error: string | null;
   onRefresh: () => Promise<void> | void;
@@ -103,6 +106,7 @@ export function TeamRosterTab({
   parties,
   partySlots,
   leaveBySignupId,
+  guildLogoUrl,
   isLoading,
   error,
   onRefresh,
@@ -136,6 +140,7 @@ export function TeamRosterTab({
   const [clearingSlotKey, setClearingSlotKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
+  const [screenshotParty, setScreenshotParty] = useState<GuildLineupParty | null>(null);
 
   const [activeDrag, setActiveDrag] = useState<LineupDragPayload | null>(null);
   const [dropSlotKey, setDropSlotKey] = useState<string | null>(null);
@@ -976,62 +981,75 @@ export function TeamRosterTab({
             </div>
           </div>
 
-          {isAdmin && (
-            <div
-              className="flex items-center gap-1.5 shrink-0"
-              onMouseDown={(e) => e.stopPropagation()}
-              onDragStart={(e) => e.stopPropagation()}
+          <div
+            className="flex items-center gap-1.5 shrink-0"
+            onMouseDown={(e) => e.stopPropagation()}
+            onDragStart={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setScreenshotParty(party)}
+              aria-label={`Screenshot ${party.name}`}
+              title="Screenshot landscape untuk dibagikan"
+              className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-300/90 bg-white/90 text-xs font-semibold text-slate-700 hover:text-[#3730A3] hover:border-indigo-200 hover:bg-white transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
             >
-              <label className="sr-only" htmlFor={`party-count-select-${party.id}`}>
-                Jumlah party untuk {party.name}
-              </label>
-              <select
-                id={`party-count-select-${party.id}`}
-                value={partyCount}
-                disabled={updatingCountPartyId === party.id || isSavingDnd}
-                onChange={(e) => {
-                  void handleQuickChangePartyCount(party, Number(e.target.value));
-                }}
-                aria-label={`Jumlah party untuk ${party.name}`}
-                title="Atur jumlah party dalam party raid (1–8)"
-                className="min-h-[38px] px-2.5 py-1 rounded-xl border border-slate-300/90 bg-white/90 text-xs font-semibold text-slate-700 hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
-              >
-                {partyCountOptions.map((count) => (
-                  <option key={count} value={count}>
-                    {count} Party
-                  </option>
-                ))}
-              </select>
+              <Camera aria-hidden="true" className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Screenshot</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setRenamingParty(party);
-                  setRenameValue(party.name);
-                  setEditPartyCount(partyCount);
-                  setRenameTouched(false);
-                  setRenameError(null);
-                }}
-                aria-label={`Atur ${party.name}`}
-                title="Ubah nama & jumlah party"
-                className="min-h-[40px] min-w-[40px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-              >
-                <Pencil aria-hidden="true" className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeletingParty(party);
-                  setDeletePartyError(null);
-                }}
-                aria-label={`Hapus ${party.name}`}
-                title="Hapus party raid"
-                className="min-h-[40px] min-w-[40px] rounded-xl text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
-              >
-                <Trash2 aria-hidden="true" className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+            {isAdmin && (
+              <>
+                <label className="sr-only" htmlFor={`party-count-select-${party.id}`}>
+                  Jumlah party untuk {party.name}
+                </label>
+                <select
+                  id={`party-count-select-${party.id}`}
+                  value={partyCount}
+                  disabled={updatingCountPartyId === party.id || isSavingDnd}
+                  onChange={(e) => {
+                    void handleQuickChangePartyCount(party, Number(e.target.value));
+                  }}
+                  aria-label={`Jumlah party untuk ${party.name}`}
+                  title="Atur jumlah party dalam party raid (1–8)"
+                  className="min-h-[38px] px-2.5 py-1 rounded-xl border border-slate-300/90 bg-white/90 text-xs font-semibold text-slate-700 hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
+                >
+                  {partyCountOptions.map((count) => (
+                    <option key={count} value={count}>
+                      {count} Party
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingParty(party);
+                    setRenameValue(party.name);
+                    setEditPartyCount(partyCount);
+                    setRenameTouched(false);
+                    setRenameError(null);
+                  }}
+                  aria-label={`Atur ${party.name}`}
+                  title="Ubah nama & jumlah party"
+                  className="min-h-[40px] min-w-[40px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                >
+                  <Pencil aria-hidden="true" className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeletingParty(party);
+                    setDeletePartyError(null);
+                  }}
+                  aria-label={`Hapus ${party.name}`}
+                  title="Hapus party raid"
+                  className="min-h-[40px] min-w-[40px] rounded-xl text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                >
+                  <Trash2 aria-hidden="true" className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {partyCount === 1 ? (
@@ -1639,6 +1657,18 @@ export function TeamRosterTab({
       {isAdmin && isPublishModalOpen && (
         <PublishLineupModal
           onClose={() => setIsPublishModalOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
+
+      {screenshotParty && (
+        <PartyScreenshotModal
+          party={screenshotParty}
+          partySlots={partySlots}
+          signups={signups}
+          leaveBySignupId={leaveBySignupId}
+          guildLogoUrl={guildLogoUrl}
+          onClose={() => setScreenshotParty(null)}
           onNotify={onNotify}
         />
       )}

@@ -696,6 +696,7 @@ export default function App() {
                     parties={orderedLineupParties}
                     partySlots={lineupPartySlots}
                     leaveBySignupId={leaveBySignupId}
+                    guildLogoUrl={guildLogoUrl}
                     isLoading={isSignupsLoading || isLineupLoading}
                     error={lineupError ?? signupsError}
                     onRefresh={() => refreshAll()}
