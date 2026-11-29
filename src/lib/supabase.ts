@@ -1,8 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { LineupCategoryId } from '../constants/teams';
+import {
+  normalizePartyCount,
+  SLOTS_PER_TEAM,
+  type LineupCategoryId,
+} from '../constants/teams';
 import type {
   AuthSession,
   AuthUser,
+  GuildAnnouncement,
   GuildEventLeave,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
@@ -29,6 +34,7 @@ const USER_AVATAR_PREFIX = 'user_avatar:';
 const MEMBER_ORDER_KEY = 'member_order';
 const LINEUP_PARTY_ORDER_PREFIX = 'lineup_party_order:';
 const FIXED_PARTY_ORDER_KEY = 'fixed_party_order';
+const GUILD_ANNOUNCEMENT_KEY = 'guild_announcement';
 
 let clientInstance: SupabaseClient | null = null;
 
@@ -412,6 +418,7 @@ export async function fetchGuildLineupParties(): Promise<GuildLineupParty[]> {
         id?: unknown;
         category?: unknown;
         name?: unknown;
+        party_count?: unknown;
         created_at?: unknown;
       };
       const id =
@@ -425,6 +432,7 @@ export async function fetchGuildLineupParties(): Promise<GuildLineupParty[]> {
         id,
         category: parsed.category,
         name,
+        party_count: normalizePartyCount(parsed.party_count),
         created_at:
           typeof parsed.created_at === 'string'
             ? parsed.created_at
@@ -444,6 +452,7 @@ export async function fetchGuildLineupParties(): Promise<GuildLineupParty[]> {
 export async function createGuildLineupParty(
   category: LineupCategoryId,
   name: string,
+  partyCount = 1,
 ): Promise<GuildLineupParty> {
   const client = getSupabaseClient();
   if (!client) {
@@ -457,6 +466,7 @@ export async function createGuildLineupParty(
     id,
     category,
     name: cleanName,
+    party_count: normalizePartyCount(partyCount),
     created_at: now,
   };
 
@@ -478,21 +488,27 @@ export async function createGuildLineupParty(
   return party;
 }
 
-export async function renameGuildLineupParty(
+export async function updateGuildLineupParty(
   party: GuildLineupParty,
-  name: string,
-): Promise<void> {
+  updates: { name?: string; partyCount?: number },
+): Promise<GuildLineupParty> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const cleanName = name.trim();
+  const cleanName = typeof updates.name === 'string' ? updates.name.trim() : party.name;
+  const nextPartyCount =
+    updates.partyCount !== undefined
+      ? normalizePartyCount(updates.partyCount)
+      : normalizePartyCount(party.party_count);
   const now = new Date().toISOString();
+
   const updatedParty: GuildLineupParty = {
     id: party.id,
     category: party.category,
     name: cleanName,
+    party_count: nextPartyCount,
     created_at: party.created_at,
   };
 
@@ -507,9 +523,39 @@ export async function renameGuildLineupParty(
 
   if (error) {
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal mengubah nama party raid. Silakan coba lagi.'),
+      toFriendlyErrorMessage(error, 'Gagal memperbarui pengaturan party raid. Silakan coba lagi.'),
     );
   }
+
+  const maxSlotAllowed = nextPartyCount * SLOTS_PER_TEAM;
+  if (nextPartyCount < normalizePartyCount(party.party_count)) {
+    const { data: existingSlots } = await client
+      .from(SETTINGS_TABLE)
+      .select('setting_key')
+      .like('setting_key', `${LINEUP_SLOT_PREFIX}${party.id}:%`);
+
+    const keysToRemove = ((existingSlots ?? []) as { setting_key?: unknown }[])
+      .map((row) => (typeof row.setting_key === 'string' ? row.setting_key : null))
+      .filter((key): key is string => {
+        if (!key) return false;
+        const slotPart = key.slice(`${LINEUP_SLOT_PREFIX}${party.id}:`.length);
+        const slotNum = Number(slotPart);
+        return Number.isFinite(slotNum) && slotNum > maxSlotAllowed;
+      });
+
+    if (keysToRemove.length > 0) {
+      await client.from(SETTINGS_TABLE).delete().in('setting_key', keysToRemove);
+    }
+  }
+
+  return updatedParty;
+}
+
+export async function renameGuildLineupParty(
+  party: GuildLineupParty,
+  name: string,
+): Promise<void> {
+  await updateGuildLineupParty(party, { name });
 }
 
 export async function deleteGuildLineupParty(partyId: string): Promise<void> {
@@ -1062,9 +1108,21 @@ function makeLeaveSettingKey(eventKey: string, signupId: string): string {
   return `${LEAVE_SETTING_PREFIX}${eventKey}:${signupId}`;
 }
 
-export async function fetchGuildEventLeaves(activeEventKey: string): Promise<GuildEventLeave[]> {
+function normalizeActiveEventKeys(activeEventKeys: string | string[]): string[] {
+  const list = Array.isArray(activeEventKeys) ? activeEventKeys : [activeEventKeys];
+  return Array.from(new Set(list.filter((key) => typeof key === 'string' && key.length > 0)));
+}
+
+export async function fetchGuildEventLeaves(
+  activeEventKeys: string | string[],
+): Promise<GuildEventLeave[]> {
   const client = getSupabaseClient();
   if (!client) {
+    return [];
+  }
+
+  const normalizedKeys = normalizeActiveEventKeys(activeEventKeys);
+  if (normalizedKeys.length === 0) {
     return [];
   }
 
@@ -1082,7 +1140,11 @@ export async function fetchGuildEventLeaves(activeEventKey: string): Promise<Gui
     );
   }
 
-  const activePrefix = `${LEAVE_SETTING_PREFIX}${activeEventKey}:`;
+  const activePrefixes = normalizedKeys.map((eventKey) => ({
+    eventKey,
+    prefix: `${LEAVE_SETTING_PREFIX}${eventKey}:`,
+  }));
+
   const activeLeaves: GuildEventLeave[] = [];
   const expiredKeys: string[] = [];
 
@@ -1095,20 +1157,24 @@ export async function fetchGuildEventLeaves(activeEventKey: string): Promise<Gui
       continue;
     }
 
-    if (!row.setting_key.startsWith(activePrefix)) {
-      expiredKeys.push(row.setting_key);
+    const settingKey = row.setting_key;
+    const settingValue = row.setting_value;
+
+    const matched = activePrefixes.find((entry) => settingKey.startsWith(entry.prefix));
+    if (!matched) {
+      expiredKeys.push(settingKey);
       continue;
     }
 
-    const signupId = row.setting_key.slice(activePrefix.length);
+    const signupId = settingKey.slice(matched.prefix.length);
     if (!signupId) continue;
 
     try {
-      const parsed = JSON.parse(row.setting_value) as { message?: unknown; updated_at?: unknown };
+      const parsed = JSON.parse(settingValue) as { message?: unknown; updated_at?: unknown };
       const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
       if (!message) continue;
       activeLeaves.push({
-        event_key: activeEventKey,
+        event_key: matched.eventKey,
         signup_id: signupId,
         message,
         updated_at:
@@ -1181,11 +1247,16 @@ export async function deleteGuildEventLeave(eventKey: string, signupId: string):
   }
 }
 
-export async function cleanupExpiredGuildEventLeaves(activeEventKey: string): Promise<void> {
+export async function cleanupExpiredGuildEventLeaves(
+  activeEventKeys: string | string[],
+): Promise<void> {
   const client = getSupabaseClient();
   if (!client) return;
 
-  const activePrefix = `${LEAVE_SETTING_PREFIX}${activeEventKey}:`;
+  const normalizedKeys = normalizeActiveEventKeys(activeEventKeys);
+  if (normalizedKeys.length === 0) return;
+
+  const activePrefixes = normalizedKeys.map((eventKey) => `${LEAVE_SETTING_PREFIX}${eventKey}:`);
   const { data, error } = await client
     .from(SETTINGS_TABLE)
     .select('setting_key')
@@ -1195,7 +1266,9 @@ export async function cleanupExpiredGuildEventLeaves(activeEventKey: string): Pr
 
   const expiredKeys = (data as { setting_key?: unknown }[])
     .map((r) => (typeof r.setting_key === 'string' ? r.setting_key : null))
-    .filter((key): key is string => Boolean(key && !key.startsWith(activePrefix)));
+    .filter((key): key is string =>
+      Boolean(key && !activePrefixes.some((prefix) => key.startsWith(prefix))),
+    );
 
   if (expiredKeys.length > 0) {
     await client.from(SETTINGS_TABLE).delete().in('setting_key', expiredKeys);
@@ -1342,3 +1415,105 @@ export async function saveFixedPartyOrder(orderedPartyIds: string[]): Promise<vo
   }
 }
 
+export async function fetchGuildAnnouncement(): Promise<GuildAnnouncement | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_value, updated_at')
+    .eq('setting_key', GUILD_ANNOUNCEMENT_KEY)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) return null;
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat pengumuman guild. Silakan coba muat ulang.'),
+    );
+  }
+
+  const row = data as { setting_value?: unknown; updated_at?: unknown } | null;
+  if (!row || typeof row.setting_value !== 'string') {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(row.setting_value) as {
+      message?: unknown;
+      updated_at?: unknown;
+      updated_by?: unknown;
+    };
+    const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
+    if (!message) return null;
+    return {
+      message,
+      updated_at:
+        typeof parsed.updated_at === 'string'
+          ? parsed.updated_at
+          : typeof row.updated_at === 'string'
+            ? row.updated_at
+            : new Date().toISOString(),
+      updated_by: typeof parsed.updated_by === 'string' ? parsed.updated_by : undefined,
+    };
+  } catch {
+    const plain = row.setting_value.trim();
+    if (!plain) return null;
+    return {
+      message: plain,
+      updated_at: typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
+    };
+  }
+}
+
+export async function saveGuildAnnouncement(
+  message: string,
+  updatedBy?: string,
+): Promise<GuildAnnouncement> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const cleanMessage = message.trim();
+  const now = new Date().toISOString();
+  const payload: GuildAnnouncement = {
+    message: cleanMessage,
+    updated_at: now,
+    updated_by: updatedBy?.trim() || undefined,
+  };
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: GUILD_ANNOUNCEMENT_KEY,
+      setting_value: JSON.stringify(payload),
+      updated_at: now,
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menyimpan pengumuman guild. Silakan coba lagi.'),
+    );
+  }
+
+  return payload;
+}
+
+export async function deleteGuildAnnouncement(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client
+    .from(SETTINGS_TABLE)
+    .delete()
+    .eq('setting_key', GUILD_ANNOUNCEMENT_KEY);
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menghapus pengumuman guild. Silakan coba lagi.'),
+    );
+  }
+}

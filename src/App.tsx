@@ -6,6 +6,7 @@ import {
   USER_AVATAR_STORAGE_PREFIX,
   type UserLineupPosition,
 } from './components/AccountStatusCard';
+import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { AuthScreen } from './components/AuthScreen';
 import { EditMemberModal } from './components/EditMemberModal';
 import { EventCountdown } from './components/EventCountdown';
@@ -27,6 +28,7 @@ import {
   deleteGuildEventLeave,
   fetchAllUserAvatars,
   fetchFixedPartyOrder,
+  fetchGuildAnnouncement,
   fetchGuildEventLeaves,
   fetchGuildLeagueFixedParties,
   fetchGuildLeagueFixedPartySlots,
@@ -42,6 +44,7 @@ import {
 import type {
   AuthSession,
   AuthUser,
+  GuildAnnouncement,
   GuildEventLeave,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
@@ -49,7 +52,11 @@ import type {
   GuildLineupParty,
   GuildLineupPartySlot,
 } from './types/signup';
-import { getActiveGuildEvent } from './utils/guildEvents';
+import {
+  getUpcomingGuildEvents,
+  MAX_UPCOMING_EVENT_CARDS,
+  type ActiveGuildEventState,
+} from './utils/guildEvents';
 import { sortBySavedOrder } from './utils/order';
 
 type ActiveTab = 'signup' | 'roster' | 'party';
@@ -85,14 +92,19 @@ export default function App() {
     }
   });
 
-  const [currentEventKey, setCurrentEventKey] = useState<string>(
-    () => getActiveGuildEvent().eventKey,
+  const [selectedEventState, setSelectedEventState] = useState<ActiveGuildEventState>(
+    () => getUpcomingGuildEvents(Date.now(), MAX_UPCOMING_EVENT_CARDS)[0],
   );
-  const currentEventKeyRef = useRef(currentEventKey);
-  currentEventKeyRef.current = currentEventKey;
+  const upcomingEventKeysRef = useRef<string[]>(
+    getUpcomingGuildEvents(Date.now(), MAX_UPCOMING_EVENT_CARDS).map((item) => item.eventKey),
+  );
+  const currentEventKey = selectedEventState.eventKey;
 
+  const [announcement, setAnnouncement] = useState<GuildAnnouncement | null>(null);
   const [eventLeaves, setEventLeaves] = useState<GuildEventLeave[]>([]);
-  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [leaveModalEventState, setLeaveModalEventState] = useState<ActiveGuildEventState | null>(
+    null,
+  );
   const [isCancellingLeave, setIsCancellingLeave] = useState(false);
   const [isEditingSelf, setIsEditingSelf] = useState(false);
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
@@ -117,7 +129,7 @@ export default function App() {
     setSignups([]);
     setMemberOrder([]);
     setSignupsError(null);
-    setIsLeaveModalOpen(false);
+    setLeaveModalEventState(null);
     setIsEditingSelf(false);
     setUserAvatarUrl(null);
     setActiveTab('signup');
@@ -243,10 +255,10 @@ export default function App() {
     }
   }, []);
 
-  const loadEventLeaves = useCallback(async (eventKey?: string) => {
-    const targetKey = eventKey ?? currentEventKeyRef.current;
+  const loadEventLeaves = useCallback(async (eventKeys?: string[]) => {
+    const targetKeys = eventKeys ?? upcomingEventKeysRef.current;
     try {
-      const leaves = await fetchGuildEventLeaves(targetKey);
+      const leaves = await fetchGuildEventLeaves(targetKeys);
       setEventLeaves(leaves);
     } catch {
       // Keep existing leave state silently if fetch fails
@@ -262,15 +274,31 @@ export default function App() {
     }
   }, []);
 
-  const handleEventKeyChange = useCallback(
-    (nextEventKey: string) => {
-      if (nextEventKey === currentEventKeyRef.current) return;
-      currentEventKeyRef.current = nextEventKey;
-      setCurrentEventKey(nextEventKey);
-      setEventLeaves([]);
-      void cleanupExpiredGuildEventLeaves(nextEventKey).then(() =>
-        loadEventLeaves(nextEventKey),
+  const loadAnnouncement = useCallback(async () => {
+    try {
+      const remote = await fetchGuildAnnouncement();
+      setAnnouncement(remote);
+    } catch {
+      // Keep existing announcement silently if fetch fails
+    }
+  }, []);
+
+  const handleActiveEventChange = useCallback(
+    (nextSelectedEvent: ActiveGuildEventState, nextUpcomingKeys: string[]) => {
+      setSelectedEventState((prev) =>
+        prev.eventKey === nextSelectedEvent.eventKey && prev.status === nextSelectedEvent.status
+          ? prev
+          : nextSelectedEvent,
       );
+
+      const prevSignature = upcomingEventKeysRef.current.join('|');
+      const nextSignature = nextUpcomingKeys.join('|');
+      if (prevSignature !== nextSignature) {
+        upcomingEventKeysRef.current = nextUpcomingKeys;
+        void cleanupExpiredGuildEventLeaves(nextUpcomingKeys).then(() =>
+          loadEventLeaves(nextUpcomingKeys),
+        );
+      }
     },
     [loadEventLeaves],
   );
@@ -311,9 +339,19 @@ export default function App() {
     [fixedParties, fixedPartyOrder],
   );
 
-  const activeEventInfo = useMemo(() => getActiveGuildEvent(), [currentEventKey]);
   const currentUserLeave = session ? leaveBySignupId.get(session.user.id) : undefined;
   const hasCurrentUserLeave = Boolean(currentUserLeave);
+
+  const leaveModalBySignupId = useMemo(() => {
+    if (!leaveModalEventState) return leaveBySignupId;
+    const map = new Map<string, GuildEventLeave>();
+    for (const leave of eventLeaves) {
+      if (leave.event_key === leaveModalEventState.eventKey) {
+        map.set(leave.signup_id, leave);
+      }
+    }
+    return map;
+  }, [leaveModalEventState, eventLeaves, leaveBySignupId]);
 
   const userLineupPositions = useMemo<UserLineupPosition[]>(() => {
     if (!session) return [];
@@ -337,6 +375,7 @@ export default function App() {
         category: party.category,
         categoryLabel: getCategoryLabel(party.category),
         partyName: party.name,
+        partyCount: party.party_count,
         slotNumber: slot.slot_number,
       });
     }
@@ -405,30 +444,34 @@ export default function App() {
     };
   }, [session, signups]);
 
-  const handleCancelOwnLeave = useCallback(async () => {
-    if (!session) return;
-    setIsCancellingLeave(true);
-    try {
-      await deleteGuildEventLeave(currentEventKey, session.user.id);
-      await loadEventLeaves(currentEventKey);
-      showToast({
-        type: 'success',
-        title: 'Izin hadir dibatalkan',
-        message: `Status izin ${session.user.nickname} untuk event ini telah dibatalkan.`,
-      });
-    } catch (error) {
-      showToast({
-        type: 'error',
-        title: 'Gagal membatalkan izin',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Terjadi kesalahan saat membatalkan izin hadir.',
-      });
-    } finally {
-      setIsCancellingLeave(false);
-    }
-  }, [session, currentEventKey, loadEventLeaves, showToast]);
+  const handleCancelOwnLeave = useCallback(
+    async (targetEvent?: ActiveGuildEventState) => {
+      if (!session) return;
+      const target = targetEvent ?? selectedEventState;
+      setIsCancellingLeave(true);
+      try {
+        await deleteGuildEventLeave(target.eventKey, session.user.id);
+        await loadEventLeaves(upcomingEventKeysRef.current);
+        showToast({
+          type: 'success',
+          title: 'Izin hadir dibatalkan',
+          message: `Status izin ${session.user.nickname} untuk ${target.event.name} telah dibatalkan.`,
+        });
+      } catch (error) {
+        showToast({
+          type: 'error',
+          title: 'Gagal membatalkan izin',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Terjadi kesalahan saat membatalkan izin hadir.',
+        });
+      } finally {
+        setIsCancellingLeave(false);
+      }
+    },
+    [session, selectedEventState, loadEventLeaves, showToast],
+  );
 
   const refreshAll = useCallback(
     async (tokenOverride?: string) => {
@@ -440,6 +483,7 @@ export default function App() {
         loadGuildLogo(),
         loadEventLeaves(),
         loadUserAvatars(),
+        loadAnnouncement(),
       ]);
     },
     [
@@ -450,6 +494,7 @@ export default function App() {
       loadGuildLogo,
       loadEventLeaves,
       loadUserAvatars,
+      loadAnnouncement,
     ],
   );
 
@@ -500,14 +545,24 @@ export default function App() {
             onNotify={showToast}
           />
 
+          {session && (
+            <AnnouncementBanner
+              announcement={announcement}
+              isAdmin={isAdmin}
+              adminNickname={session.user.nickname}
+              onAnnouncementChanged={setAnnouncement}
+              onNotify={showToast}
+            />
+          )}
+
           <EventCountdown
+            currentUserId={session?.user.id}
             signups={orderedSignups}
             leaves={eventLeaves}
-            hasCurrentUserLeave={hasCurrentUserLeave}
             isCancellingLeave={isCancellingLeave}
-            onOpenLeaveModal={() => setIsLeaveModalOpen(true)}
-            onCancelOwnLeave={() => void handleCancelOwnLeave()}
-            onEventKeyChange={handleEventKeyChange}
+            onOpenLeaveModal={(eventState) => setLeaveModalEventState(eventState)}
+            onCancelOwnLeave={(eventState) => void handleCancelOwnLeave(eventState)}
+            onActiveEventChange={handleActiveEventChange}
           />
 
           {session && (
@@ -692,17 +747,17 @@ export default function App() {
           </div>
         )}
 
-        {session && isLeaveModalOpen && (
+        {session && leaveModalEventState && (
           <LeaveRequestModal
-            eventKey={currentEventKey}
-            eventName={activeEventInfo.event.name}
-            eventDateLabel={activeEventInfo.dateLabelWib}
+            eventKey={leaveModalEventState.eventKey}
+            eventName={leaveModalEventState.event.name}
+            eventDateLabel={leaveModalEventState.dateLabelWib}
             isAdmin={isAdmin}
             currentUser={session.user}
             signups={orderedSignups}
-            leaveBySignupId={leaveBySignupId}
-            onClose={() => setIsLeaveModalOpen(false)}
-            onSaved={() => loadEventLeaves(currentEventKey)}
+            leaveBySignupId={leaveModalBySignupId}
+            onClose={() => setLeaveModalEventState(null)}
+            onSaved={() => loadEventLeaves(upcomingEventKeysRef.current)}
             onNotify={showToast}
           />
         )}

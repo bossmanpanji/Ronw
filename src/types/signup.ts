@@ -31,6 +31,7 @@ export interface GuildLineupParty {
   id: string;
   category: LineupCategoryId;
   name: string;
+  party_count: number;
   created_at: string;
 }
 
@@ -61,4 +62,10 @@ export interface GuildEventLeave {
   signup_id: string;
   message: string;
   updated_at: string;
+}
+
+export interface GuildAnnouncement {
+  message: string;
+  updated_at: string;
+  updated_by?: string;
 }

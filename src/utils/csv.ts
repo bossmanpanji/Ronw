@@ -1,4 +1,10 @@
-import { getCategoryLabel, LINEUP_CATEGORIES, SLOTS_PER_TEAM } from '../constants/teams';
+import {
+  formatPartySlotLabel,
+  getCategoryLabel,
+  LINEUP_CATEGORIES,
+  normalizePartyCount,
+  SLOTS_PER_TEAM,
+} from '../constants/teams';
 import type {
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
@@ -91,11 +97,18 @@ export function downloadTeamRosterCsv(
     const categoryLabel = getCategoryLabel(category.id);
     const categoryParties = parties.filter((p) => p.category === category.id);
     for (const party of categoryParties) {
-      for (let slotNum = 1; slotNum <= SLOTS_PER_TEAM; slotNum += 1) {
+      const totalSlots = normalizePartyCount(party.party_count) * SLOTS_PER_TEAM;
+      for (let slotNum = 1; slotNum <= totalSlots; slotNum += 1) {
         const slot = slotMap.get(`${party.id}:${slotNum}`);
         const member = slot ? signupMap.get(slot.signup_id) : undefined;
         if (member) {
-          rows.push([categoryLabel, party.name, slotNum, member.nickname, member.job]);
+          rows.push([
+            categoryLabel,
+            party.name,
+            formatPartySlotLabel(slotNum, party.party_count),
+            member.nickname,
+            member.job,
+          ]);
         }
       }
     }

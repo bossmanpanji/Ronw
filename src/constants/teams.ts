@@ -41,6 +41,26 @@ export const LINEUP_CATEGORIES: readonly LineupCategoryConfig[] = [
 ];
 
 export const SLOTS_PER_TEAM = 5;
+export const MIN_PARTIES_PER_RAID = 1;
+export const MAX_PARTIES_PER_RAID = 8;
+export const DEFAULT_PARTIES_PER_RAID = 1;
+
+export function normalizePartyCount(value: unknown): number {
+  const num = typeof value === 'number' ? Math.trunc(value) : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_PARTIES_PER_RAID;
+  return Math.min(MAX_PARTIES_PER_RAID, Math.max(MIN_PARTIES_PER_RAID, num));
+}
+
+export function formatPartySlotLabel(slotNumber: number, partyCount = 1): string {
+  const normalizedCount = normalizePartyCount(partyCount);
+  const safeSlot = Math.max(1, Math.trunc(slotNumber));
+  const partyNumber = Math.floor((safeSlot - 1) / SLOTS_PER_TEAM) + 1;
+  const slotInParty = ((safeSlot - 1) % SLOTS_PER_TEAM) + 1;
+  if (normalizedCount <= 1 && partyNumber === 1) {
+    return `Slot ${slotInParty}`;
+  }
+  return `Party ${partyNumber} · Slot ${slotInParty}`;
+}
 
 export function getCategoryConfig(category: LineupCategoryId): LineupCategoryConfig {
   return LINEUP_CATEGORIES.find((c) => c.id === category) ?? LINEUP_CATEGORIES[0];

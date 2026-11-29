@@ -1,7 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Search, X } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
-import { getCategoryConfig, getCategoryLabel } from '../constants/teams';
+import {
+  formatPartySlotLabel,
+  getCategoryConfig,
+  getCategoryLabel,
+} from '../constants/teams';
 import { clearGuildLineupPartySlot, upsertGuildLineupPartySlot } from '../lib/supabase';
 import type {
   GuildEventLeave,
@@ -140,7 +144,8 @@ export function MemberPickerModal({
                 Pilih Anggota Party
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-0.5 truncate">
-                {getCategoryLabel(party.category)} · {party.name} · Slot {slotNumber}
+                {getCategoryLabel(party.category)} · {party.name} ·{' '}
+                {formatPartySlotLabel(slotNumber, party.party_count)}
               </p>
             </div>
             <button
@@ -253,7 +258,12 @@ export function MemberPickerModal({
                       <div className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         {sameCategorySlot && sameCategoryParty && (
                           <span className="text-amber-700 font-medium">
-                            Sudah di {sameCategoryParty.name} (Slot {sameCategorySlot.slot_number})
+                            Sudah di {sameCategoryParty.name} (
+                            {formatPartySlotLabel(
+                              sameCategorySlot.slot_number,
+                              sameCategoryParty.party_count,
+                            )}
+                            )
                           </span>
                         )}
                         {!sameCategorySlot && otherCategorySlots.length > 0 && (

@@ -10,7 +10,11 @@ import {
   User,
 } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
-import { getCategoryConfig, type LineupCategoryId } from '../constants/teams';
+import {
+  formatPartySlotLabel,
+  getCategoryConfig,
+  type LineupCategoryId,
+} from '../constants/teams';
 import { deleteUserAvatar, saveUserAvatar } from '../lib/supabase';
 import type { AuthUser } from '../types/signup';
 import { rasterizeImageFile, validateImageUploadFile } from '../utils/image';
@@ -23,6 +27,7 @@ export interface UserLineupPosition {
   category: LineupCategoryId;
   categoryLabel: string;
   partyName: string;
+  partyCount: number;
   slotNumber: number;
 }
 
@@ -305,7 +310,7 @@ export function AccountStatusCard({
                   </div>
 
                   <span className="text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap shrink-0">
-                    Slot {pos.slotNumber}
+                    {formatPartySlotLabel(pos.slotNumber, pos.partyCount)}
                   </span>
                 </li>
               );
