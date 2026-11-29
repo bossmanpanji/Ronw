@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Shield, UserPlus, Users } from 'lucide-react';
+import { Loader2, Shield, UserPlus, Users } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AccountStatusCard, type UserLineupPosition } from './components/AccountStatusCard';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
@@ -36,6 +36,7 @@ import {
   fetchGuildLogo,
   fetchMemberOrder,
   logoutSession,
+  restoreAuthSession,
   subscribeToPlayerMessages,
 } from './lib/supabase';
 import type {
@@ -63,6 +64,7 @@ type ActiveTab = 'signup' | 'roster' | 'party' | 'messages';
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('signup');
   const [toast, setToast] = useState<ToastData | null>(null);
 
@@ -186,6 +188,7 @@ export default function App() {
         if (message.includes('Sesi login kamu sudah berakhir')) {
           setSession(null);
           setSignups([]);
+          void logoutSession(activeToken);
           showToast({
             type: 'error',
             title: 'Sesi berakhir',
@@ -593,6 +596,26 @@ export default function App() {
   );
 
   useEffect(() => {
+    let cancelled = false;
+    async function restoreSession() {
+      try {
+        const restored = await restoreAuthSession();
+        if (!cancelled && restored) {
+          setSession(restored);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsRestoringSession(false);
+        }
+      }
+    }
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
 
@@ -856,17 +879,29 @@ export default function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Masuk atau Daftar Anggota"
+            aria-label={
+              isRestoringSession ? 'Memeriksa sesi akun' : 'Masuk atau Daftar Anggota'
+            }
             className="fixed inset-0 z-40 overflow-y-auto bg-slate-900/35 backdrop-blur-md p-4 sm:p-6 flex"
           >
             <div className="m-auto w-full max-w-lg">
-              <AuthScreen
-                onAuthenticated={(nextSession) => {
-                  setSession(nextSession);
-                  void refreshAll(nextSession.token);
-                }}
-                onNotify={showToast}
-              />
+              {isRestoringSession ? (
+                <div className="max-w-sm mx-auto bg-white/80 backdrop-blur-2xl rounded-2xl border border-white/75 ring-1 ring-slate-900/5 shadow-[0_24px_60px_rgba(15,23,42,0.18)] p-6 flex items-center justify-center gap-3 text-sm font-semibold text-slate-700">
+                  <Loader2
+                    aria-hidden="true"
+                    className="w-5 h-5 animate-spin text-[#3730A3] shrink-0"
+                  />
+                  <span>Memeriksa sesi login...</span>
+                </div>
+              ) : (
+                <AuthScreen
+                  onAuthenticated={(nextSession) => {
+                    setSession(nextSession);
+                    void refreshAll(nextSession.token);
+                  }}
+                  onNotify={showToast}
+                />
+              )}
             </div>
           </div>
         )}

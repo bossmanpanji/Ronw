@@ -202,25 +202,109 @@ function parseAuthSessionPayload(data: unknown): AuthSession {
   };
 }
 
+async function postAuthApi(
+  endpoint: string,
+  payload: Record<string, unknown>,
+): Promise<{ handled: true; data: unknown } | { handled: false }> {
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      return { handled: false };
+    }
+
+    const body = (await response.json()) as Record<string, unknown>;
+    if (!response.ok) {
+      const msg =
+        typeof body.message === 'string' && body.message
+          ? body.message
+          : 'Permintaan autentikasi gagal. Silakan coba lagi.';
+      throw new Error(msg);
+    }
+
+    return { handled: true, data: body };
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return { handled: false };
+    }
+    throw error;
+  }
+}
+
+export async function restoreAuthSession(): Promise<AuthSession | null> {
+  try {
+    const response = await fetch('/api/auth/session', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!response.ok || !contentType.includes('application/json')) {
+      return null;
+    }
+
+    const body = (await response.json()) as { session?: unknown };
+    if (!body.session) {
+      return null;
+    }
+
+    return parseAuthSessionPayload(body.session);
+  } catch {
+    return null;
+  }
+}
+
 export type LoginResult =
   | { status: 'authenticated'; session: AuthSession }
   | { status: 'needs_pin_setup'; nickname: string };
 
 export async function loginWithPin(nickname: string, pin: string): Promise<LoginResult> {
+  const cleanNickname = nickname.trim();
+  const cleanPin = pin.trim();
+
+  const apiResult = await postAuthApi('/api/auth/login', {
+    nickname: cleanNickname,
+    pin: cleanPin,
+  });
+
+  if (apiResult.handled) {
+    const payload = apiResult.data as { status?: unknown; nickname?: unknown; session?: unknown };
+    if (payload.status === 'needs_pin_setup') {
+      return {
+        status: 'needs_pin_setup',
+        nickname: typeof payload.nickname === 'string' ? payload.nickname : cleanNickname,
+      };
+    }
+    return {
+      status: 'authenticated',
+      session: parseAuthSessionPayload(payload.session),
+    };
+  }
+
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
   const { data, error } = await client.rpc('guild_login', {
-    p_nickname: nickname.trim(),
-    p_pin: pin.trim(),
+    p_nickname: cleanNickname,
+    p_pin: cleanPin,
   });
 
   if (error) {
     const rawMsg = typeof error.message === 'string' ? error.message : '';
     if (rawMsg.includes('ERR_PIN_NOT_SET')) {
-      return { status: 'needs_pin_setup', nickname: nickname.trim() };
+      return { status: 'needs_pin_setup', nickname: cleanNickname };
     }
     throw new Error(toFriendlyErrorMessage(error, 'Gagal masuk. Periksa nick dan PIN kamu.'));
   }
@@ -232,14 +316,27 @@ export async function loginWithPin(nickname: string, pin: string): Promise<Login
 }
 
 export async function claimFirstPin(nickname: string, pin: string): Promise<AuthSession> {
+  const cleanNickname = nickname.trim();
+  const cleanPin = pin.trim();
+
+  const apiResult = await postAuthApi('/api/auth/claim-pin', {
+    nickname: cleanNickname,
+    pin: cleanPin,
+  });
+
+  if (apiResult.handled) {
+    const payload = apiResult.data as { session?: unknown };
+    return parseAuthSessionPayload(payload.session);
+  }
+
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
   const { data, error } = await client.rpc('guild_claim_pin', {
-    p_nickname: nickname.trim(),
-    p_pin: pin.trim(),
+    p_nickname: cleanNickname,
+    p_pin: cleanPin,
   });
 
   if (error) {
@@ -254,15 +351,29 @@ export async function registerMember(params: {
   job: string;
   pin: string;
 }): Promise<AuthSession> {
+  const cleanNickname = params.nickname.trim();
+  const cleanPin = params.pin.trim();
+
+  const apiResult = await postAuthApi('/api/auth/register', {
+    nickname: cleanNickname,
+    job: params.job,
+    pin: cleanPin,
+  });
+
+  if (apiResult.handled) {
+    const payload = apiResult.data as { session?: unknown };
+    return parseAuthSessionPayload(payload.session);
+  }
+
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
   const { data, error } = await client.rpc('guild_register', {
-    p_nickname: params.nickname.trim(),
+    p_nickname: cleanNickname,
     p_job: params.job,
-    p_pin: params.pin.trim(),
+    p_pin: cleanPin,
   });
 
   if (error) {
@@ -272,7 +383,16 @@ export async function registerMember(params: {
   return parseAuthSessionPayload(data);
 }
 
-export async function logoutSession(token: string): Promise<void> {
+export async function logoutSession(token?: string): Promise<void> {
+  try {
+    const apiResult = await postAuthApi('/api/auth/logout', token ? { token } : {});
+    if (apiResult.handled) {
+      return;
+    }
+  } catch {
+    // Fall back to direct RPC logout below if server endpoint failed
+  }
+
   const client = getSupabaseClient();
   if (!client || !token) return;
   try {
