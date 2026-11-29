@@ -1,26 +1,12 @@
-import { useRef, useState, type ChangeEvent } from 'react';
-import {
-  ImagePlus,
-  Loader2,
-  LogOut,
-  Pencil,
-  Shield,
-  Swords,
-  Trash2,
-  User,
-} from 'lucide-react';
+import { LogOut, Pencil, Shield, Swords, User } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
 import {
   formatPartySlotLabel,
   getCategoryConfig,
   type LineupCategoryId,
 } from '../constants/teams';
-import { deleteUserAvatar, saveUserAvatar } from '../lib/supabase';
 import type { AuthUser } from '../types/signup';
-import { rasterizeImageForUpload, validateImageUploadFile } from '../utils/image';
-import type { ToastData } from './Toast';
-
-export const USER_AVATAR_STORAGE_PREFIX = 'javaglitch-user-avatar-v1:';
+import { JobIcon } from './JobIcon';
 
 export interface UserLineupPosition {
   slotKey: string;
@@ -33,182 +19,47 @@ export interface UserLineupPosition {
 
 interface AccountStatusCardProps {
   user: AuthUser;
-  avatarUrl: string | null;
   lineupPositions: UserLineupPosition[];
   hasCurrentUserLeave?: boolean;
   leaveMessage?: string | null;
-  onAvatarSaved: (nextAvatarUrl: string) => void;
-  onAvatarDeleted: () => void;
   onEdit: () => void;
   onLogout: () => void;
-  onNotify: (toast: Omit<ToastData, 'id'>) => void;
 }
 
 export function AccountStatusCard({
   user,
-  avatarUrl,
   lineupPositions,
   hasCurrentUserLeave = false,
   leaveMessage,
-  onAvatarSaved,
-  onAvatarDeleted,
   onEdit,
   onLogout,
-  onNotify,
 }: AccountStatusCardProps) {
-  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   const isAdmin = user.role === 'admin';
   const jobMeta = getJobByName(user.job);
   const initials = user.nickname.trim().slice(0, 2).toUpperCase() || 'JG';
-
-  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file || isUpdatingAvatar) return;
-
-    const validationError = validateImageUploadFile(file);
-    if (validationError) {
-      onNotify({
-        type: 'error',
-        title: validationError.title,
-        message: validationError.message,
-      });
-      return;
-    }
-
-    setIsUpdatingAvatar(true);
-    try {
-      const processedImage = await rasterizeImageForUpload(file);
-      const nextAvatarUrl = await saveUserAvatar(user.id, processedImage);
-      try {
-        window.localStorage.setItem(
-          `${USER_AVATAR_STORAGE_PREFIX}${user.id}`,
-          nextAvatarUrl,
-        );
-      } catch {
-        // Ignore local cache quota issues
-      }
-      onAvatarSaved(nextAvatarUrl);
-      onNotify({
-        type: 'success',
-        title: 'Logo akun diperbarui',
-        message: 'Logo akun kamu berhasil disimpan ke Supabase Storage.',
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Gagal menyimpan logo akun.';
-      onNotify({
-        type: 'error',
-        title: 'Gagal mengunggah logo',
-        message,
-      });
-    } finally {
-      setIsUpdatingAvatar(false);
-    }
-  }
-
-  async function handleDeleteAvatar() {
-    if (!avatarUrl || isUpdatingAvatar) return;
-
-    setIsUpdatingAvatar(true);
-    try {
-      await deleteUserAvatar(user.id);
-      try {
-        window.localStorage.removeItem(`${USER_AVATAR_STORAGE_PREFIX}${user.id}`);
-      } catch {
-        // Ignore local cache issues
-      }
-      onAvatarDeleted();
-      onNotify({
-        type: 'success',
-        title: 'Logo akun dihapus',
-        message: 'Logo akun kamu telah dihapus.',
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Gagal menghapus logo akun.';
-      onNotify({
-        type: 'error',
-        title: 'Gagal menghapus logo',
-        message,
-      });
-    } finally {
-      setIsUpdatingAvatar(false);
-    }
-  }
 
   return (
     <section
       aria-label="Kartu status akun"
       className="max-w-2xl mx-auto bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] p-4 sm:p-5 space-y-4"
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        disabled={isUpdatingAvatar}
-        onChange={handleFileChange}
-        className="sr-only"
-        aria-label="Upload logo akun"
-      />
-
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
-          <div className="shrink-0 flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isUpdatingAvatar}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label={avatarUrl ? 'Ganti logo akun' : 'Upload logo akun'}
-              title={avatarUrl ? 'Klik untuk ganti logo akun' : 'Klik untuk upload logo akun'}
-              className="relative w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#3730A3]/60 hover:bg-indigo-50/40 transition-colors overflow-hidden flex items-center justify-center shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-70"
-            >
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={`Logo ${user.nickname}`}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center gap-1 text-slate-500 group-hover:text-[#3730A3] transition-colors px-1">
-                  <ImagePlus aria-hidden="true" className="w-5 h-5" />
-                  <span className="text-[11px] font-semibold leading-tight text-center">
-                    {initials}
-                  </span>
-                </div>
-              )}
-
-              {isUpdatingAvatar && (
-                <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                  <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-[#3730A3]" />
-                </div>
-              )}
-            </button>
-
-            <div className="flex items-center justify-center gap-1">
-              <button
-                type="button"
-                disabled={isUpdatingAvatar}
-                onClick={() => fileInputRef.current?.click()}
-                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-[#3730A3] hover:bg-indigo-50 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-              >
-                {avatarUrl ? 'Ubah' : 'Upload'}
-              </button>
-              {avatarUrl && (
-                <button
-                  type="button"
-                  disabled={isUpdatingAvatar}
-                  onClick={() => void handleDeleteAvatar()}
-                  aria-label="Hapus logo akun"
-                  title="Hapus logo akun"
-                  className="p-1 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
-                >
-                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+          <div
+            aria-label={`Icon job ${jobMeta.name}`}
+            className="relative w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0"
+          >
+            {jobMeta.iconUrl ? (
+              <JobIcon
+                job={jobMeta}
+                sizeClass="w-14 h-14 sm:w-16 sm:h-16"
+                roundedClass="rounded-xl"
+              />
+            ) : (
+              <span className="text-base font-bold text-slate-600 select-none">
+                {initials}
+              </span>
+            )}
           </div>
 
           <div className="min-w-0 space-y-1.5 pt-0.5">
@@ -222,9 +73,15 @@ export function AccountStatusCard({
                   backgroundColor: jobMeta.color,
                   color: jobMeta.textColor,
                 }}
-                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0"
               >
-                {jobMeta.name}
+                <JobIcon
+                  job={jobMeta}
+                  sizeClass="w-4 h-4"
+                  roundedClass="rounded-xs"
+                  className="bg-white/90 p-0.5"
+                />
+                <span>{jobMeta.name}</span>
               </span>
 
               {isAdmin ? (

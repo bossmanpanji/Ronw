@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { Check, ChevronDown, Filter, Search, X } from 'lucide-react';
 import { getJobByName, JOBS } from '../constants/jobs';
 import type { GuildLeagueSignup } from '../types/signup';
+import { JobIcon } from './JobIcon';
 
 export type JobFilterValue =
   | { kind: 'all' }
@@ -14,6 +15,7 @@ interface JobFilterOption {
   label: string;
   groupLabel: string | null;
   color?: string;
+  iconUrl?: string;
   count: number;
 }
 
@@ -102,6 +104,7 @@ export function JobFilterDropdown({ signups, value, onChange }: JobFilterDropdow
           label: job.name,
           groupLabel: groupName,
           color: job.color,
+          iconUrl: job.iconUrl,
           count: jobCounts.get(job.name) ?? 0,
         });
       }
@@ -289,7 +292,13 @@ export function JobFilterDropdown({ signups, value, onChange }: JobFilterDropdow
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
-            {selectedOption?.color ? (
+            {selectedOption?.filter.kind === 'job' ? (
+              <JobIcon
+                job={selectedOption.filter.jobName}
+                sizeClass="w-5 h-5"
+                roundedClass="rounded-md"
+              />
+            ) : selectedOption?.color ? (
               <span
                 aria-hidden="true"
                 className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15"
@@ -397,7 +406,13 @@ export function JobFilterDropdown({ signups, value, onChange }: JobFilterDropdow
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        {option.color ? (
+                        {option.filter.kind === 'job' ? (
+                          <JobIcon
+                            job={option.filter.jobName}
+                            sizeClass="w-5 h-5"
+                            roundedClass="rounded-md"
+                          />
+                        ) : option.color ? (
                           <span
                             aria-hidden="true"
                             className="w-3.5 h-3.5 rounded-md shrink-0 border border-black/10"

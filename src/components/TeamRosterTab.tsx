@@ -17,7 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { getJobByName } from '../constants/jobs';
+import { getJobByName, hexToRgba } from '../constants/jobs';
 import {
   DEFAULT_PARTIES_PER_RAID,
   formatPartySlotLabel,
@@ -47,6 +47,7 @@ import type {
 } from '../types/signup';
 import { downloadTeamRosterCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
+import { JobIcon } from './JobIcon';
 import { MemberPickerModal } from './MemberPickerModal';
 import { PartyScreenshotModal } from './PartyScreenshotModal';
 import { PublishLineupModal } from './PublishLineupModal';
@@ -701,15 +702,22 @@ export function TeamRosterTab({
 
     const slotInner = (
       <>
-        <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0 pt-1 sm:pt-0">
+        <span className="text-xs font-medium text-slate-500 tabular-nums w-4 shrink-0 pt-1 sm:pt-0">
           {displaySlotNumber}.
         </span>
+        <JobIcon
+          job={jobMeta}
+          sizeClass="w-7 h-7 sm:w-8 sm:h-8"
+          roundedClass="rounded-lg"
+          lazy
+          className="bg-white/90 border border-white/80 shadow-xs p-0.5 shrink-0"
+        />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span
                 className={`text-sm sm:text-base break-words min-w-0 ${
-                  isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-medium text-slate-900'
+                  isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-semibold text-slate-900'
                 }`}
               >
                 {assignedMember.nickname}
@@ -780,8 +788,16 @@ export function TeamRosterTab({
           void handleDropSlot(payload, party, globalSlotNumber);
         }}
         onDragEnd={clearDragState}
+        style={
+          isSlotDragging || isSlotDropTarget
+            ? undefined
+            : {
+                backgroundColor: hexToRgba(jobMeta.color, isSearchMatch ? 0.24 : 0.14),
+                borderLeft: `4px solid ${jobMeta.color}`,
+              }
+        }
         className={`px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-1.5 transition-colors ${
-          isSlotDragging ? 'opacity-45 bg-slate-100/80' : isSearchMatch ? 'bg-indigo-50/75' : ''
+          isSlotDragging ? 'opacity-45 bg-slate-100/80' : ''
         } ${isSlotDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''}`}
       >
         {isAdmin ? (
@@ -806,7 +822,7 @@ export function TeamRosterTab({
                   'lineup-slot',
                 );
               }}
-              className="touch-none cursor-grab active:cursor-grabbing p-1 -ml-1 rounded-lg text-slate-400 hover:text-[#3730A3] hover:bg-slate-100/80 shrink-0"
+              className="touch-none cursor-grab active:cursor-grabbing p-1 -ml-1 rounded-lg text-slate-500 hover:text-[#3730A3] hover:bg-white/60 shrink-0"
             >
               <GripVertical aria-hidden="true" className="w-4 h-4" />
             </span>
@@ -818,7 +834,7 @@ export function TeamRosterTab({
                 setActionError(null);
                 setPickerTarget({ party, slotNumber: globalSlotNumber });
               }}
-              className="flex-1 min-w-0 min-h-[44px] px-1.5 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              className="flex-1 min-w-0 min-h-[44px] px-1.5 py-1.5 rounded-xl hover:bg-white/45 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
             >
               {slotInner}
             </button>
@@ -1350,10 +1366,23 @@ export function TeamRosterTab({
                     return (
                       <li
                         key={member.id}
-                        className="flex items-center justify-between gap-2 text-xs sm:text-sm"
+                        style={{
+                          backgroundColor: hexToRgba(jobMeta.color, 0.12),
+                          borderLeft: `3px solid ${jobMeta.color}`,
+                        }}
+                        className="flex items-center justify-between gap-2 text-xs sm:text-sm rounded-lg px-2.5 py-1.5"
                       >
-                        <span className="font-semibold text-slate-900 break-words">
-                          {member.nickname}
+                        <span className="flex items-center gap-2 min-w-0">
+                          <JobIcon
+                            job={jobMeta}
+                            sizeClass="w-5 h-5"
+                            roundedClass="rounded-md"
+                            lazy
+                            className="bg-white/90 p-0.5 shrink-0"
+                          />
+                          <span className="font-semibold text-slate-900 break-words truncate">
+                            {member.nickname}
+                          </span>
                         </span>
                         <span
                           style={{

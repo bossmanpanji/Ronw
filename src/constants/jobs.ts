@@ -3,80 +3,134 @@ export interface JobOption {
   group: string;
   color: string;
   textColor: string;
+  iconUrl?: string;
 }
 
 export const JOBS: readonly JobOption[] = [
   // Swordsman Tree
-  { name: 'Swordsman', group: 'Swordsman', color: '#DC2626', textColor: '#FFFFFF' },
-  { name: 'Knight', group: 'Swordsman', color: '#DC2626', textColor: '#FFFFFF' },
-  { name: 'Crusader', group: 'Swordsman', color: '#B91C1C', textColor: '#FFFFFF' },
-  { name: 'Lord Knight', group: 'Swordsman', color: '#DC2626', textColor: '#FFFFFF' },
-  { name: 'Paladin', group: 'Swordsman', color: '#B91C1C', textColor: '#FFFFFF' },
-  { name: 'Rune Knight', group: 'Swordsman', color: '#991B1B', textColor: '#FFFFFF' },
-  { name: 'Royal Guard', group: 'Swordsman', color: '#B91C1C', textColor: '#FFFFFF' },
+  {
+    name: 'Knight',
+    group: 'Swordsman',
+    color: '#DC2626',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_212.webp',
+  },
+  {
+    name: 'Crusader',
+    group: 'Swordsman',
+    color: '#B91C1C',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_222.webp',
+  },
 
   // Mage Tree
-  { name: 'Mage', group: 'Mage', color: '#2563EB', textColor: '#FFFFFF' },
-  { name: 'Wizard', group: 'Mage', color: '#2563EB', textColor: '#FFFFFF' },
-  { name: 'Sage', group: 'Mage', color: '#1D4ED8', textColor: '#FFFFFF' },
-  { name: 'High Wizard', group: 'Mage', color: '#2563EB', textColor: '#FFFFFF' },
-  { name: 'Scholar', group: 'Mage', color: '#1D4ED8', textColor: '#FFFFFF' },
-  { name: 'Warlock', group: 'Mage', color: '#1E40AF', textColor: '#FFFFFF' },
-  { name: 'Sorcerer', group: 'Mage', color: '#1D4ED8', textColor: '#FFFFFF' },
+  {
+    name: 'Wizard',
+    group: 'Mage',
+    color: '#2563EB',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_312.webp',
+  },
+  {
+    name: 'Sage',
+    group: 'Mage',
+    color: '#1D4ED8',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_322.webp',
+  },
 
   // Archer Tree
-  { name: 'Archer', group: 'Archer', color: '#16A34A', textColor: '#0F172A' },
-  { name: 'Hunter', group: 'Archer', color: '#16A34A', textColor: '#0F172A' },
-  { name: 'Bard', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
-  { name: 'Dancer', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
-  { name: 'Sniper', group: 'Archer', color: '#16A34A', textColor: '#0F172A' },
-  { name: 'Clown', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
-  { name: 'Gypsy', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
-  { name: 'Ranger', group: 'Archer', color: '#166534', textColor: '#FFFFFF' },
-  { name: 'Minstrel', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
-  { name: 'Wanderer', group: 'Archer', color: '#15803D', textColor: '#FFFFFF' },
+  {
+    name: 'Hunter',
+    group: 'Archer',
+    color: '#C8731D',
+    textColor: '#0F172A',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_412.webp',
+  },
+  {
+    name: 'Bard',
+    group: 'Archer',
+    color: '#B15D14',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_422.webp',
+  },
+  {
+    name: 'Dancer',
+    group: 'Archer',
+    color: '#B15D14',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_432.webp',
+  },
 
   // Acolyte Tree
-  { name: 'Acolyte', group: 'Acolyte', color: '#F59E0B', textColor: '#0F172A' },
-  { name: 'Priest', group: 'Acolyte', color: '#F59E0B', textColor: '#0F172A' },
-  { name: 'Monk', group: 'Acolyte', color: '#D97706', textColor: '#0F172A' },
-  { name: 'High Priest', group: 'Acolyte', color: '#F59E0B', textColor: '#0F172A' },
-  { name: 'Champion', group: 'Acolyte', color: '#D97706', textColor: '#0F172A' },
-  { name: 'Arch Bishop', group: 'Acolyte', color: '#F59E0B', textColor: '#0F172A' },
-  { name: 'Sura', group: 'Acolyte', color: '#B45309', textColor: '#FFFFFF' },
+  {
+    name: 'Priest',
+    group: 'Acolyte',
+    color: '#237830',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_512.webp',
+  },
+  {
+    name: 'Monk',
+    group: 'Acolyte',
+    color: '#16651D',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_512.webp',
+  },
 
   // Thief Tree
-  { name: 'Thief', group: 'Thief', color: '#7C3AED', textColor: '#FFFFFF' },
-  { name: 'Assassin', group: 'Thief', color: '#7C3AED', textColor: '#FFFFFF' },
-  { name: 'Rogue', group: 'Thief', color: '#6D28D9', textColor: '#FFFFFF' },
-  { name: 'Assassin Cross', group: 'Thief', color: '#7C3AED', textColor: '#FFFFFF' },
-  { name: 'Stalker', group: 'Thief', color: '#6D28D9', textColor: '#FFFFFF' },
-  { name: 'Guillotine Cross', group: 'Thief', color: '#5B21B6', textColor: '#FFFFFF' },
-  { name: 'Shadow Chaser', group: 'Thief', color: '#6D28D9', textColor: '#FFFFFF' },
+  {
+    name: 'Assassin',
+    group: 'Thief',
+    color: '#7C3AED',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_612.webp',
+  },
+  {
+    name: 'Rogue',
+    group: 'Thief',
+    color: '#6D28D9',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_622.webp',
+  },
 
   // Merchant Tree
-  { name: 'Merchant', group: 'Merchant', color: '#EA580C', textColor: '#0F172A' },
-  { name: 'Blacksmith', group: 'Merchant', color: '#EA580C', textColor: '#0F172A' },
-  { name: 'Alchemist', group: 'Merchant', color: '#C2410C', textColor: '#FFFFFF' },
-  { name: 'Whitesmith', group: 'Merchant', color: '#EA580C', textColor: '#0F172A' },
-  { name: 'Creator', group: 'Merchant', color: '#C2410C', textColor: '#FFFFFF' },
-  { name: 'Mechanic', group: 'Merchant', color: '#9A3412', textColor: '#FFFFFF' },
-  { name: 'Genetic', group: 'Merchant', color: '#C2410C', textColor: '#FFFFFF' },
+  {
+    name: 'Blacksmith',
+    group: 'Merchant',
+    color: '#EA580C',
+    textColor: '#0F172A',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_712.webp',
+  },
+  {
+    name: 'Alchemist',
+    group: 'Merchant',
+    color: '#C2410C',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_722.webp',
+  },
 
   // Gunslinger Tree
-  { name: 'Gunslinger', group: 'Gunslinger', color: '#DB2777', textColor: '#FFFFFF' },
-  { name: 'Rebel', group: 'Gunslinger', color: '#BE185D', textColor: '#FFFFFF' },
-  { name: 'Night Walker', group: 'Gunslinger', color: '#9D174D', textColor: '#FFFFFF' },
-  { name: 'Night Watch', group: 'Gunslinger', color: '#9D174D', textColor: '#FFFFFF' },
+  {
+    name: 'Rebel',
+    group: 'Gunslinger',
+    color: '#BE185D',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_812.webp',
+  },
 
   // Druid Tree
-  { name: 'Druid', group: 'Druid', color: '#0D9488', textColor: '#0F172A' },
-  { name: 'Kanos', group: 'Druid', color: '#0F766E', textColor: '#FFFFFF' },
-  { name: 'Alithea', group: 'Druid', color: '#115E59', textColor: '#FFFFFF' },
+  {
+    name: 'Kanos',
+    group: 'Druid',
+    color: '#0F766E',
+    textColor: '#FFFFFF',
+    iconUrl: 'https://roworlddb.com/media/images/job/icon_jsxq_big_912.webp',
+  },
 ];
 
 export function getJobByName(name: string): JobOption {
-  const found = JOBS.find((item) => item.name.toLowerCase() === name.toLowerCase());
+  const found = JOBS.find((item) => item.name.toLowerCase() === name.trim().toLowerCase());
   return (
     found ?? {
       name,
@@ -86,3 +140,22 @@ export function getJobByName(name: string): JobOption {
     }
   );
 }
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.trim().replace('#', '');
+  const normalized =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((ch) => `${ch}${ch}`)
+          .join('')
+      : clean;
+  if (!/^[0-9a-f]{6}$/i.test(normalized)) {
+    return `rgba(226, 232, 240, ${alpha})`;
+  }
+  const r = Number.parseInt(normalized.slice(0, 2), 16);
+  const g = Number.parseInt(normalized.slice(2, 4), 16);
+  const b = Number.parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+

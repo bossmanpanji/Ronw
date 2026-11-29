@@ -1,4 +1,4 @@
-import { getJobByName } from '../constants/jobs';
+import { getJobByName, hexToRgba } from '../constants/jobs';
 import {
   getCategoryConfig,
   normalizePartyCount,
@@ -481,6 +481,25 @@ export async function renderPartyRaidLandscapePng({
 
       const jobMeta = getJobByName(member.job);
       const memberLeave = leaveBySignupId?.get(member.id);
+
+      // Subtle job-colored slot background + left accent bar
+      ctx.save();
+      if (s === SLOTS_PER_TEAM) {
+        drawRoundedRect(ctx, cardX + 1, slotTop, cardWidth - 2, slotRowH - 1, 10);
+        ctx.clip();
+      }
+      ctx.fillStyle = hexToRgba(jobMeta.color, 0.14);
+      ctx.fillRect(cardX + 1, slotTop, cardWidth - 2, slotRowH);
+      ctx.fillStyle = jobMeta.color;
+      ctx.fillRect(cardX + 1, slotTop, 4, slotRowH);
+      ctx.restore();
+
+      // Re-draw slot index number cleanly on tinted background
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#475569';
+      ctx.font = `600 ${compactMode ? 13 : 14}px ${FONT_FAMILY}`;
+      ctx.fillText(`${s}.`, cardX + 16, slotCenterY);
 
       // Measure job badge on right
       const jobFontSize = compactMode ? 11.5 : 13;

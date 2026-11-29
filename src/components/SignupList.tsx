@@ -25,13 +25,13 @@ import {
   JobFilterDropdown,
   type JobFilterValue,
 } from './JobFilterDropdown';
+import { JobIcon } from './JobIcon';
 import type { ToastData } from './Toast';
 
 interface SignupListProps {
   currentUser: AuthUser;
   sessionToken: string;
   signups: GuildLeagueSignup[];
-  userAvatars?: Record<string, string>;
   leaveBySignupId?: Map<string, GuildEventLeave>;
   isLoading: boolean;
   error: string | null;
@@ -45,7 +45,6 @@ export function SignupList({
   currentUser,
   sessionToken,
   signups,
-  userAvatars,
   leaveBySignupId,
   isLoading,
   error,
@@ -305,7 +304,6 @@ export function SignupList({
             {filteredEntries.map(({ member, orderNumber }) => {
               const jobMeta = getJobByName(member.job);
               const memberLeave = leaveBySignupId?.get(member.id);
-              const memberAvatarUrl = userAvatars?.[member.id] ?? null;
               const initials = member.nickname.trim().slice(0, 2).toUpperCase() || 'JG';
               const isSelf = member.id === currentUser.id;
               const canEdit = isAdmin || isSelf;
@@ -355,13 +353,12 @@ export function SignupList({
                     </span>
 
                     <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
-                      {memberAvatarUrl ? (
-                        <img
-                          src={memberAvatarUrl}
-                          alt={`Logo ${member.nickname}`}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover"
+                      {jobMeta.iconUrl ? (
+                        <JobIcon
+                          job={jobMeta}
+                          sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+                          roundedClass="rounded-full"
+                          lazy
                         />
                       ) : (
                         <span className="text-xs font-bold text-slate-600 select-none">
@@ -398,9 +395,16 @@ export function SignupList({
                             backgroundColor: jobMeta.color,
                             color: jobMeta.textColor,
                           }}
-                          className="self-start sm:self-auto shrink-0 inline-flex items-center px-2.5 py-0.5 sm:py-1 rounded-md text-xs font-semibold whitespace-nowrap"
+                          className="self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-md text-xs font-semibold whitespace-nowrap"
                         >
-                          {jobMeta.name}
+                          <JobIcon
+                            job={jobMeta}
+                            sizeClass="w-4 h-4"
+                            roundedClass="rounded-xs"
+                            lazy
+                            className="bg-white/90 p-0.5"
+                          />
+                          <span>{jobMeta.name}</span>
                         </span>
                       </div>
                       {memberLeave && (

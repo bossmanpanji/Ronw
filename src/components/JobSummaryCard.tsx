@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getJobByName, JOBS } from '../constants/jobs';
 import type { GuildLeagueSignup } from '../types/signup';
+import { JobIcon } from './JobIcon';
 
 interface JobSummaryCardProps {
   signups: GuildLeagueSignup[];
@@ -79,15 +80,18 @@ export function JobSummaryCard({ signups, isLoading }: JobSummaryCardProps) {
                 key={item.name}
                 className="flex items-center justify-between gap-2 min-w-0 py-1 border-b border-slate-100"
               >
-                <span
-                  style={{
-                    backgroundColor: item.color,
-                    color: item.textColor,
-                  }}
-                  className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold truncate min-w-0"
-                >
-                  {item.name}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <JobIcon job={item.name} sizeClass="w-5 h-5" roundedClass="rounded-md" />
+                  <span
+                    style={{
+                      backgroundColor: item.color,
+                      color: item.textColor,
+                    }}
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold truncate min-w-0"
+                  >
+                    {item.name}
+                  </span>
+                </div>
                 <span className="text-sm font-bold text-slate-900 tabular-nums shrink-0">
                   {item.count}
                 </span>

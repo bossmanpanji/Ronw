@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { JOBS, type JobOption } from '../constants/jobs';
+import { JobIcon } from './JobIcon';
 
 interface JobDropdownProps {
   value: string;
@@ -242,12 +243,11 @@ export function JobDropdown({
         <span className="flex items-center gap-2.5 min-w-0 truncate">
           {selectedJob ? (
             <>
-              <span
-                aria-hidden="true"
-                className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
-                  selectedJob.textColor === '#FFFFFF' ? 'border-white/70' : 'border-slate-900/30'
-                }`}
-                style={{ backgroundColor: selectedJob.color }}
+              <JobIcon
+                job={selectedJob}
+                sizeClass="w-6 h-6"
+                roundedClass="rounded-md"
+                className="bg-white/90 p-0.5 border border-black/10"
               />
               <span className="font-semibold truncate">{selectedJob.name}</span>
             </>
@@ -281,7 +281,7 @@ export function JobDropdown({
                   setActiveIndex(0);
                 }}
                 onKeyDown={(e) => handleNavigationKeyDown(e, false)}
-                placeholder="Cari job (contoh: Rune Knight, Alithea)..."
+                placeholder="Cari job (contoh: Knight, Wizard, Kanos)..."
                 aria-label="Cari job"
                 className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
               />
@@ -334,10 +334,11 @@ export function JobDropdown({
                       } ${isSelected ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <span
-                          aria-hidden="true"
-                          className="w-4 h-4 rounded-md shrink-0 border border-black/10"
-                          style={{ backgroundColor: job.color }}
+                        <JobIcon
+                          job={job}
+                          sizeClass="w-6 h-6"
+                          roundedClass="rounded-md"
+                          className="bg-slate-50 border border-slate-200/80 p-0.5"
                         />
                         <span className="truncate">{job.name}</span>
                       </span>

@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Shield, UserPlus, Users } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import {
-  AccountStatusCard,
-  USER_AVATAR_STORAGE_PREFIX,
-  type UserLineupPosition,
-} from './components/AccountStatusCard';
+import { AccountStatusCard, type UserLineupPosition } from './components/AccountStatusCard';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { AuthScreen } from './components/AuthScreen';
 import { EditMemberModal } from './components/EditMemberModal';
@@ -26,7 +22,6 @@ import {
 import {
   cleanupExpiredGuildEventLeaves,
   deleteGuildEventLeave,
-  fetchAllUserAvatars,
   fetchFixedPartyOrder,
   fetchGuildAnnouncement,
   fetchGuildEventLeaves,
@@ -38,7 +33,6 @@ import {
   fetchGuildLineupPartySlots,
   fetchGuildLogo,
   fetchMemberOrder,
-  fetchUserAvatar,
   logoutSession,
 } from './lib/supabase';
 import type {
@@ -108,8 +102,6 @@ export default function App() {
   );
   const [isCancellingLeave, setIsCancellingLeave] = useState(false);
   const [isEditingSelf, setIsEditingSelf] = useState(false);
-  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
-  const [userAvatars, setUserAvatars] = useState<Record<string, string>>({});
 
   const isAdmin = session?.user.role === 'admin';
 
@@ -132,7 +124,6 @@ export default function App() {
     setSignupsError(null);
     setLeaveModalEventState(null);
     setIsEditingSelf(false);
-    setUserAvatarUrl(null);
     setActiveTab('signup');
     if (token) {
       void logoutSession(token);
@@ -266,15 +257,6 @@ export default function App() {
     }
   }, []);
 
-  const loadUserAvatars = useCallback(async () => {
-    try {
-      const avatars = await fetchAllUserAvatars();
-      setUserAvatars(avatars);
-    } catch {
-      // Keep existing avatar map silently if fetch fails
-    }
-  }, []);
-
   const loadAnnouncement = useCallback(async () => {
     try {
       const remote = await fetchGuildAnnouncement();
@@ -392,44 +374,6 @@ export default function App() {
     return positions;
   }, [session, lineupParties, lineupPartySlots]);
 
-  useEffect(() => {
-    const userId = session?.user.id;
-    if (!userId) {
-      setUserAvatarUrl(null);
-      return;
-    }
-
-    let cancelled = false;
-    try {
-      const cached = window.localStorage.getItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`);
-      setUserAvatarUrl(isSafeDisplayImageUrl(cached) ? cached : null);
-    } catch {
-      setUserAvatarUrl(null);
-    }
-
-    void fetchUserAvatar(userId)
-      .then((remoteAvatar) => {
-        if (cancelled) return;
-        setUserAvatarUrl(remoteAvatar);
-        try {
-          if (remoteAvatar) {
-            window.localStorage.setItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`, remoteAvatar);
-          } else {
-            window.localStorage.removeItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`);
-          }
-        } catch {
-          // Ignore local cache quota issues
-        }
-      })
-      .catch(() => {
-        // Keep cached avatar silently if fetch fails
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [session?.user.id]);
-
   const selfMemberRecord = useMemo<GuildLeagueSignup | null>(() => {
     if (!session) return null;
     const found = signups.find((member) => member.id === session.user.id);
@@ -483,7 +427,6 @@ export default function App() {
         loadFixedParties(),
         loadGuildLogo(),
         loadEventLeaves(),
-        loadUserAvatars(),
         loadAnnouncement(),
       ]);
     },
@@ -494,7 +437,6 @@ export default function App() {
       loadFixedParties,
       loadGuildLogo,
       loadEventLeaves,
-      loadUserAvatars,
       loadAnnouncement,
     ],
   );
@@ -528,7 +470,7 @@ export default function App() {
         >
           <header className="max-w-2xl mx-auto text-center space-y-1.5">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
-              Pendataan Guild League &amp; Polarity
+              RONW GUILD MANAGER
             </h1>
             <p className="text-sm sm:text-base text-slate-600">
               {session
@@ -569,28 +511,11 @@ export default function App() {
           {session && (
             <AccountStatusCard
               user={session.user}
-              avatarUrl={userAvatarUrl}
               lineupPositions={userLineupPositions}
               hasCurrentUserLeave={hasCurrentUserLeave}
               leaveMessage={currentUserLeave?.message ?? null}
-              onAvatarSaved={(nextAvatarUrl) => {
-                setUserAvatarUrl(nextAvatarUrl);
-                setUserAvatars((prev) => ({
-                  ...prev,
-                  [session.user.id]: nextAvatarUrl,
-                }));
-              }}
-              onAvatarDeleted={() => {
-                setUserAvatarUrl(null);
-                setUserAvatars((prev) => {
-                  const next = { ...prev };
-                  delete next[session.user.id];
-                  return next;
-                });
-              }}
               onEdit={() => setIsEditingSelf(true)}
               onLogout={handleLogout}
-              onNotify={showToast}
             />
           )}
 
@@ -680,7 +605,6 @@ export default function App() {
                       currentUser={session.user}
                       sessionToken={session.token}
                       signups={orderedSignups}
-                      userAvatars={userAvatars}
                       leaveBySignupId={leaveBySignupId}
                       isLoading={isSignupsLoading}
                       error={signupsError}
