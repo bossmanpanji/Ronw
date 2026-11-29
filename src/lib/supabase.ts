@@ -1,12 +1,15 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { makeSlotKey, type DivisionId } from '../constants/teams';
 import type {
+  AuthSession,
+  AuthUser,
   GuildEventLeave,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
   GuildLeagueRosterTitle,
   GuildLeagueSignup,
   GuildLeagueTeamSlot,
+  MemberRole,
 } from '../types/signup';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
@@ -60,8 +63,41 @@ function toFriendlyErrorMessage(error: unknown, fallback: string): string {
 
   if (error && typeof error === 'object') {
     const code = 'code' in error ? String((error as { code: unknown }).code) : '';
-    const raw =
-      'message' in error ? String((error as { message: unknown }).message).toLowerCase() : '';
+    const rawOriginal = 'message' in error ? String((error as { message: unknown }).message) : '';
+    const raw = rawOriginal.toLowerCase();
+
+    if (rawOriginal.includes('ERR_INVALID_CREDENTIALS')) {
+      return 'Nick in game atau kode PIN 6 digit salah.';
+    }
+    if (rawOriginal.includes('ERR_PIN_ALREADY_SET')) {
+      return 'Akun ini sudah memiliki kode PIN. Silakan masuk menggunakan PIN kamu.';
+    }
+    if (rawOriginal.includes('ERR_NICK_TAKEN')) {
+      return 'Nick tersebut sudah dipakai anggota lain. Gunakan nick yang berbeda.';
+    }
+    if (rawOriginal.includes('ERR_INVALID_PIN')) {
+      return 'Kode PIN harus berupa tepat 6 digit angka.';
+    }
+    if (rawOriginal.includes('ERR_UNAUTHORIZED')) {
+      return 'Sesi login kamu sudah berakhir. Silakan masuk kembali.';
+    }
+    if (rawOriginal.includes('ERR_FORBIDDEN')) {
+      return 'Akses ditolak. Hanya Admin atau pemilik akun yang dapat melakukan aksi ini.';
+    }
+    if (rawOriginal.includes('ERR_LAST_ADMIN')) {
+      return 'Minimal harus ada 1 akun Admin yang aktif di guild.';
+    }
+    if (rawOriginal.includes('ERR_NOT_FOUND')) {
+      return 'Data akun tidak ditemukan.';
+    }
+    if (
+      code === 'PGRST202' ||
+      code === '42883' ||
+      raw.includes('could not find the function') ||
+      (raw.includes('function') && raw.includes('does not exist'))
+    ) {
+      return 'Fungsi login membership belum dibuat di Supabase. Jalankan skrip SQL Membership di Supabase SQL Editor terlebih dahulu.';
+    }
 
     if (code === '23505' || raw.includes('duplicate key') || raw.includes('unique constraint')) {
       return 'Nick tersebut sudah dipakai anggota lain. Gunakan nick yang berbeda.';
@@ -78,7 +114,7 @@ function toFriendlyErrorMessage(error: unknown, fallback: string): string {
       raw.includes('rls') ||
       raw.includes('row-level security')
     ) {
-      return 'Akses database ditolak. Pastikan policy RLS untuk role anon sudah aktif di Supabase.';
+      return 'Akses database ditolak. Pastikan skrip SQL Membership dan policy RLS sudah dijalankan di Supabase.';
     }
     if (
       code === '42P01' ||
@@ -105,16 +141,129 @@ function toFriendlyErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function fetchGuildLeagueSignups(): Promise<GuildLeagueSignup[]> {
+function parseAuthSessionPayload(data: unknown): AuthSession {
+  const payload = data as {
+    token?: unknown;
+    user?: {
+      id?: unknown;
+      nickname?: unknown;
+      job?: unknown;
+      role?: unknown;
+    };
+  } | null;
+
+  if (
+    !payload ||
+    typeof payload.token !== 'string' ||
+    !payload.user ||
+    typeof payload.user.id !== 'string' ||
+    typeof payload.user.nickname !== 'string' ||
+    typeof payload.user.job !== 'string' ||
+    (payload.user.role !== 'admin' && payload.user.role !== 'anggota')
+  ) {
+    throw new Error('Respons login tidak valid. Silakan coba lagi.');
+  }
+
+  return {
+    token: payload.token,
+    user: {
+      id: payload.user.id,
+      nickname: payload.user.nickname,
+      job: payload.user.job,
+      role: payload.user.role,
+    },
+  };
+}
+
+export type LoginResult =
+  | { status: 'authenticated'; session: AuthSession }
+  | { status: 'needs_pin_setup'; nickname: string };
+
+export async function loginWithPin(nickname: string, pin: string): Promise<LoginResult> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { data, error } = await client
-    .from(TABLE_NAME)
-    .select('id, nickname, nickname_key, job, field, created_at')
-    .order('created_at', { ascending: true });
+  const { data, error } = await client.rpc('guild_login', {
+    p_nickname: nickname.trim(),
+    p_pin: pin.trim(),
+  });
+
+  if (error) {
+    const rawMsg = typeof error.message === 'string' ? error.message : '';
+    if (rawMsg.includes('ERR_PIN_NOT_SET')) {
+      return { status: 'needs_pin_setup', nickname: nickname.trim() };
+    }
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal masuk. Periksa nick dan PIN kamu.'));
+  }
+
+  return {
+    status: 'authenticated',
+    session: parseAuthSessionPayload(data),
+  };
+}
+
+export async function claimFirstPin(nickname: string, pin: string): Promise<AuthSession> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client.rpc('guild_claim_pin', {
+    p_nickname: nickname.trim(),
+    p_pin: pin.trim(),
+  });
+
+  if (error) {
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal membuat kode PIN. Silakan coba lagi.'));
+  }
+
+  return parseAuthSessionPayload(data);
+}
+
+export async function registerMember(params: {
+  nickname: string;
+  job: string;
+  pin: string;
+}): Promise<AuthSession> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client.rpc('guild_register', {
+    p_nickname: params.nickname.trim(),
+    p_job: params.job,
+    p_pin: params.pin.trim(),
+  });
+
+  if (error) {
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal mendaftar akun baru. Silakan coba lagi.'));
+  }
+
+  return parseAuthSessionPayload(data);
+}
+
+export async function logoutSession(token: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || !token) return;
+  try {
+    await client.rpc('guild_logout', { p_token: token });
+  } catch {
+    // Ignore logout RPC errors
+  }
+}
+
+export async function fetchGuildLeagueSignups(token: string): Promise<GuildLeagueSignup[]> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client.rpc('guild_list_members', {
+    p_token: token,
+  });
 
   if (error) {
     throw new Error(
@@ -125,108 +274,103 @@ export async function fetchGuildLeagueSignups(): Promise<GuildLeagueSignup[]> {
   return (data ?? []) as GuildLeagueSignup[];
 }
 
-export interface UpsertSignupResult {
-  action: 'created' | 'updated';
-}
-
-export async function upsertGuildLeagueSignup(params: {
-  nickname: string;
-  job: string;
-}): Promise<UpsertSignupResult> {
+export async function adminCreateMember(
+  token: string,
+  params: {
+    nickname: string;
+    job: string;
+    pin: string;
+  },
+): Promise<void> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const cleanNickname = params.nickname.trim();
-  const nicknameKey = cleanNickname.toLowerCase();
-
-  const { data: existing, error: lookupError } = await client
-    .from(TABLE_NAME)
-    .select('id')
-    .eq('nickname_key', nicknameKey)
-    .maybeSingle();
-
-  if (lookupError) {
-    throw new Error(
-      toFriendlyErrorMessage(lookupError, 'Gagal memeriksa data anggota. Silakan coba lagi.'),
-    );
-  }
-
-  const { error: upsertError } = await client.from(TABLE_NAME).upsert(
-    {
-      nickname: cleanNickname,
-      nickname_key: nicknameKey,
-      job: params.job,
-      field: 'main',
-    },
-    { onConflict: 'nickname_key' },
-  );
-
-  if (upsertError) {
-    throw new Error(
-      toFriendlyErrorMessage(upsertError, 'Gagal menyimpan pendaftaran. Silakan coba lagi.'),
-    );
-  }
-
-  return {
-    action: existing ? 'updated' : 'created',
-  };
-}
-
-export async function updateGuildLeagueSignup(params: {
-  id: string;
-  nickname: string;
-  job: string;
-}): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) {
-    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
-  }
-
-  const cleanNickname = params.nickname.trim();
-  const nicknameKey = cleanNickname.toLowerCase();
-
-  const { data, error } = await client
-    .from(TABLE_NAME)
-    .update({
-      nickname: cleanNickname,
-      nickname_key: nicknameKey,
-      job: params.job,
-    })
-    .eq('id', params.id)
-    .select('id');
+  const { error } = await client.rpc('guild_admin_create_member', {
+    p_token: token,
+    p_nickname: params.nickname.trim(),
+    p_job: params.job,
+    p_pin: params.pin.trim(),
+  });
 
   if (error) {
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal memperbarui data anggota. Silakan coba lagi.'),
-    );
-  }
-
-  if (!data || data.length === 0) {
-    throw new Error(
-      'Data tidak ditemukan atau izin ubah (UPDATE) ditolak. Silakan muat ulang daftar.',
+      toFriendlyErrorMessage(error, 'Gagal menambahkan anggota baru. Silakan coba lagi.'),
     );
   }
 }
 
-export async function deleteGuildLeagueSignup(id: string): Promise<void> {
+export async function updateMemberAccount(
+  token: string,
+  params: {
+    id: string;
+    nickname: string;
+    job: string;
+    newPin?: string | null;
+    role?: MemberRole | null;
+  },
+): Promise<AuthUser> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { data, error } = await client.from(TABLE_NAME).delete().eq('id', id).select('id');
+  const cleanPin = params.newPin?.trim();
+  const { data, error } = await client.rpc('guild_update_member', {
+    p_token: token,
+    p_target_id: params.id,
+    p_nickname: params.nickname.trim(),
+    p_job: params.job,
+    p_new_pin: cleanPin && cleanPin.length > 0 ? cleanPin : null,
+    p_role: params.role ?? null,
+  });
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memperbarui data akun. Silakan coba lagi.'),
+    );
+  }
+
+  const row = data as {
+    id?: unknown;
+    nickname?: unknown;
+    job?: unknown;
+    role?: unknown;
+  } | null;
+
+  if (
+    !row ||
+    typeof row.id !== 'string' ||
+    typeof row.nickname !== 'string' ||
+    typeof row.job !== 'string' ||
+    (row.role !== 'admin' && row.role !== 'anggota')
+  ) {
+    throw new Error('Gagal membaca data pembaruan akun.');
+  }
+
+  return {
+    id: row.id,
+    nickname: row.nickname,
+    job: row.job,
+    role: row.role,
+  };
+}
+
+export async function deleteMemberAccount(token: string, targetId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client.rpc('guild_delete_member', {
+    p_token: token,
+    p_target_id: targetId,
+  });
 
   if (error) {
     throw new Error(
       toFriendlyErrorMessage(error, 'Gagal menghapus data anggota. Silakan coba lagi.'),
-    );
-  }
-
-  if (!data || data.length === 0) {
-    throw new Error(
-      'Gagal menghapus data. Pastikan policy DELETE untuk role anon sudah aktif di Supabase atau muat ulang daftar.',
     );
   }
 }

@@ -1,13 +1,25 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { AlertCircle, Loader2, X } from 'lucide-react';
-import { updateGuildLeagueSignup } from '../lib/supabase';
-import type { GuildLeagueSignup } from '../types/signup';
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Shield,
+  User,
+  X,
+} from 'lucide-react';
+import { updateMemberAccount } from '../lib/supabase';
+import type { AuthUser, GuildLeagueSignup, MemberRole } from '../types/signup';
 import { JobDropdown } from './JobDropdown';
 
 interface EditMemberModalProps {
+  sessionToken: string;
+  isAdmin: boolean;
+  isSelf: boolean;
   member: GuildLeagueSignup;
   onClose: () => void;
-  onSaved: () => Promise<void> | void;
+  onSaved: (updatedUser: AuthUser) => Promise<void> | void;
 }
 
 function validateNickname(raw: string): string | null {
@@ -24,12 +36,33 @@ function validateNickname(raw: string): string | null {
   return null;
 }
 
-export function EditMemberModal({ member, onClose, onSaved }: EditMemberModalProps) {
+function validateOptionalPin(raw: string): string | null {
+  if (raw.length === 0) return null;
+  if (!/^\d{6}$/.test(raw)) {
+    return 'Kode PIN baru harus tepat 6 digit angka.';
+  }
+  return null;
+}
+
+export function EditMemberModal({
+  sessionToken,
+  isAdmin,
+  isSelf,
+  member,
+  onClose,
+  onSaved,
+}: EditMemberModalProps) {
   const [nickname, setNickname] = useState(member.nickname);
   const [job, setJob] = useState(member.job);
+  const [newPin, setNewPin] = useState('');
+  const [showNewPin, setShowNewPin] = useState(false);
+  const [role, setRole] = useState<MemberRole>(
+    member.role === 'admin' ? 'admin' : 'anggota',
+  );
 
   const [nickTouched, setNickTouched] = useState(false);
   const [jobTouched, setJobTouched] = useState(false);
+  const [pinTouched, setPinTouched] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,12 +87,14 @@ export function EditMemberModal({ member, onClose, onSaved }: EditMemberModalPro
 
   const nickError = validateNickname(nickname);
   const jobError = job ? null : 'Pilih salah satu job.';
-  const isFormValid = !nickError && !jobError;
+  const pinError = validateOptionalPin(newPin);
+  const isFormValid = !nickError && !jobError && !pinError;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNickTouched(true);
     setJobTouched(true);
+    setPinTouched(true);
 
     if (!isFormValid || isSubmitting) {
       return;
@@ -69,17 +104,19 @@ export function EditMemberModal({ member, onClose, onSaved }: EditMemberModalPro
     setErrorMessage(null);
 
     try {
-      await updateGuildLeagueSignup({
+      const updatedUser = await updateMemberAccount(sessionToken, {
         id: member.id,
         nickname,
         job,
+        newPin: newPin.length > 0 ? newPin : null,
+        role: isAdmin ? role : null,
       });
-      await onSaved();
+      await onSaved(updatedUser);
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : 'Gagal memperbarui data anggota. Silakan coba lagi.';
+          : 'Gagal memperbarui data akun. Silakan coba lagi.';
       setErrorMessage(message);
       setIsSubmitting(false);
     }
@@ -101,7 +138,7 @@ export function EditMemberModal({ member, onClose, onSaved }: EditMemberModalPro
       >
         <div className="flex items-center justify-between gap-3 mb-5">
           <h3 id={titleId} className="text-lg font-bold text-slate-900">
-            Edit Data Anggota
+            {isSelf ? 'Edit Akun Saya' : 'Edit Data Anggota'}
           </h3>
           <button
             type="button"
@@ -162,6 +199,103 @@ export function EditMemberModal({ member, onClose, onSaved }: EditMemberModalPro
             }}
             onBlur={() => setJobTouched(true)}
           />
+
+          <div>
+            <label
+              htmlFor="edit-pin-input"
+              className="block text-sm font-semibold text-slate-800 mb-1.5"
+            >
+              Ganti Kode PIN (Opsional, 6 Digit)
+            </label>
+            <div className="relative">
+              <KeyRound
+                aria-hidden="true"
+                className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+              <input
+                id="edit-pin-input"
+                type={showNewPin ? 'text' : 'password'}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="new-password"
+                maxLength={6}
+                value={newPin}
+                disabled={isSubmitting}
+                placeholder="Kosongkan jika tidak diubah"
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  setNewPin(digits);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                onBlur={() => setPinTouched(true)}
+                className={`w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl border bg-white text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60 ${
+                  pinTouched && pinError
+                    ? 'border-red-400'
+                    : 'border-slate-300 hover:border-slate-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPin((prev) => !prev)}
+                aria-label={showNewPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 rounded-xl text-slate-400 hover:text-slate-700 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              >
+                {showNewPin ? (
+                  <EyeOff aria-hidden="true" className="w-4 h-4" />
+                ) : (
+                  <Eye aria-hidden="true" className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+            {pinTouched && pinError && (
+              <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+                {pinError}
+              </p>
+            )}
+          </div>
+
+          {isAdmin && (
+            <div>
+              <span className="block text-sm font-semibold text-slate-800 mb-1.5">
+                Status Akun (Tingkatan)
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setRole('anggota');
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
+                    role === 'anggota'
+                      ? 'bg-[#3730A3] border-[#3730A3] text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <User aria-hidden="true" className="w-4 h-4" />
+                  <span>Anggota</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setRole('admin');
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
+                    role === 'admin'
+                      ? 'bg-amber-500 border-amber-500 text-slate-950'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Shield aria-hidden="true" className="w-4 h-4" />
+                  <span>Admin</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {errorMessage && (
             <div

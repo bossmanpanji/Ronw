@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import { upsertGuildLeagueSignup } from '../lib/supabase';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+} from 'lucide-react';
+import { adminCreateMember } from '../lib/supabase';
 import { JobDropdown } from './JobDropdown';
 import type { ToastData } from './Toast';
 
 interface RegistrationFormProps {
+  sessionToken: string;
   onSuccess: () => Promise<void> | void;
   onNotify: (toast: Omit<ToastData, 'id'>) => void;
 }
@@ -23,12 +31,25 @@ function validateNickname(raw: string): string | null {
   return null;
 }
 
-export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps) {
+function validatePin(raw: string): string | null {
+  if (raw.length === 0) {
+    return 'Kode PIN 6 digit wajib diisi.';
+  }
+  if (!/^\d{6}$/.test(raw)) {
+    return 'Kode PIN harus tepat 6 digit angka.';
+  }
+  return null;
+}
+
+export function RegistrationForm({ sessionToken, onSuccess, onNotify }: RegistrationFormProps) {
   const [nickname, setNickname] = useState('');
   const [job, setJob] = useState('');
+  const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
 
   const [nickTouched, setNickTouched] = useState(false);
   const [jobTouched, setJobTouched] = useState(false);
+  const [pinTouched, setPinTouched] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -38,16 +59,19 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
 
   const nickError = validateNickname(nickname);
   const jobError = job ? null : 'Pilih salah satu job.';
+  const pinError = validatePin(pin);
 
-  const isFormValid = !nickError && !jobError;
+  const isFormValid = !nickError && !jobError && !pinError;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNickTouched(true);
     setJobTouched(true);
+    setPinTouched(true);
 
     if (!isFormValid) {
-      const errorMsg = nickError ?? jobError ?? 'Lengkapi data pendaftaran terlebih dahulu.';
+      const errorMsg =
+        nickError ?? jobError ?? pinError ?? 'Lengkapi data anggota terlebih dahulu.';
       setFeedback({ type: 'error', message: errorMsg });
       onNotify({
         type: 'error',
@@ -68,27 +92,27 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
     const submittedJob = job;
 
     try {
-      const result = await upsertGuildLeagueSignup({
+      await adminCreateMember(sessionToken, {
         nickname: submittedNick,
         job: submittedJob,
+        pin,
       });
 
       setNickname('');
       setJob('');
+      setPin('');
       setNickTouched(false);
       setJobTouched(false);
-
-      const successTitle =
-        result.action === 'updated' ? 'Data kamu diperbarui' : 'Berhasil terdaftar';
+      setPinTouched(false);
 
       setFeedback({
         type: 'success',
-        message: successTitle,
+        message: 'Anggota berhasil ditambahkan sebagai member.',
       });
 
       onNotify({
         type: 'success',
-        title: successTitle,
+        title: 'Anggota ditambahkan',
         message: `${submittedNick} (${submittedJob})`,
       });
 
@@ -104,7 +128,7 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
       });
       onNotify({
         type: 'error',
-        title: 'Pendaftaran gagal',
+        title: 'Gagal menambah anggota',
         message,
       });
     } finally {
@@ -117,10 +141,10 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7">
         <div className="mb-5">
           <h2 id="form-heading" className="text-lg sm:text-xl font-bold text-slate-900">
-            Form Pendaftaran
+            Tambah Anggota Baru
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Masukkan nick in game, pilih job karakter, lalu tekan Daftar.
+            Admin dapat menambahkan anggota baru beserta kode PIN 6 digit awalnya.
           </p>
         </div>
 
@@ -173,6 +197,61 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
             onBlur={() => setJobTouched(true)}
           />
 
+          <div>
+            <label
+              htmlFor="add-member-pin-input"
+              className="block text-sm font-semibold text-slate-800 mb-1.5"
+            >
+              Kode PIN (6 Digit Angka)
+            </label>
+            <div className="relative">
+              <KeyRound
+                aria-hidden="true"
+                className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+              <input
+                id="add-member-pin-input"
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="new-password"
+                maxLength={6}
+                value={pin}
+                disabled={isSubmitting}
+                placeholder="••••••"
+                aria-invalid={Boolean(pinTouched && pinError)}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  setPin(digits);
+                  if (feedback) setFeedback(null);
+                }}
+                onBlur={() => setPinTouched(true)}
+                className={`w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl border bg-white text-base tracking-[0.25em] text-slate-900 placeholder:text-slate-400 placeholder:tracking-widest transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-60 disabled:bg-slate-50 ${
+                  pinTouched && pinError
+                    ? 'border-red-400 focus-visible:border-red-500'
+                    : 'border-slate-300 hover:border-slate-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin((prev) => !prev)}
+                aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 rounded-xl text-slate-400 hover:text-slate-700 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              >
+                {showPin ? (
+                  <EyeOff aria-hidden="true" className="w-4 h-4" />
+                ) : (
+                  <Eye aria-hidden="true" className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+            {pinTouched && pinError && (
+              <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+                {pinError}
+              </p>
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={!isFormValid || isSubmitting}
@@ -184,7 +263,7 @@ export function RegistrationForm({ onSuccess, onNotify }: RegistrationFormProps)
                 <span>Menyimpan...</span>
               </>
             ) : (
-              <span>Daftar</span>
+              <span>Tambah Anggota</span>
             )}
           </button>
 

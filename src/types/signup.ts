@@ -2,12 +2,28 @@ import type { DivisionId } from '../constants/teams';
 
 export type FieldType = 'main' | 'sub';
 
+export type MemberRole = 'admin' | 'anggota';
+
+export interface AuthUser {
+  id: string;
+  nickname: string;
+  job: string;
+  role: MemberRole;
+}
+
+export interface AuthSession {
+  token: string;
+  user: AuthUser;
+}
+
 export interface GuildLeagueSignup {
   id: string;
   nickname: string;
   nickname_key: string;
   job: string;
   field: FieldType;
+  role?: MemberRole | null;
+  has_pin?: boolean;
   created_at: string;
 }
 

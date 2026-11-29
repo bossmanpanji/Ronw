@@ -1,15 +1,21 @@
 import { useEffect, useId, useState } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
-import { deleteGuildLeagueSignup } from '../lib/supabase';
+import { deleteMemberAccount } from '../lib/supabase';
 import type { GuildLeagueSignup } from '../types/signup';
 
 interface DeleteConfirmModalProps {
+  sessionToken: string;
   member: GuildLeagueSignup;
   onClose: () => void;
   onDeleted: () => Promise<void> | void;
 }
 
-export function DeleteConfirmModal({ member, onClose, onDeleted }: DeleteConfirmModalProps) {
+export function DeleteConfirmModal({
+  sessionToken,
+  member,
+  onClose,
+  onDeleted,
+}: DeleteConfirmModalProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const titleId = useId();
@@ -30,7 +36,7 @@ export function DeleteConfirmModal({ member, onClose, onDeleted }: DeleteConfirm
     setErrorMessage(null);
 
     try {
-      await deleteGuildLeagueSignup(member.id);
+      await deleteMemberAccount(sessionToken, member.id);
       await onDeleted();
     } catch (error) {
       const message =

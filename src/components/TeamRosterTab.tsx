@@ -44,6 +44,7 @@ import { PublishLineupModal } from './PublishLineupModal';
 import type { ToastData } from './Toast';
 
 interface TeamRosterTabProps {
+  isAdmin?: boolean;
   signups: GuildLeagueSignup[];
   teamSlots: GuildLeagueTeamSlot[];
   rosterTitles: GuildLeagueRosterTitle[];
@@ -84,6 +85,7 @@ function validateRosterTitle(raw: string): string | null {
 }
 
 export function TeamRosterTab({
+  isAdmin = false,
   signups,
   teamSlots,
   rosterTitles,
@@ -370,22 +372,24 @@ export function TeamRosterTab({
             <h3 className="text-base font-bold text-slate-900 break-words min-w-0">
               {teamLabel}
             </h3>
-            <button
-              type="button"
-              onClick={() =>
-                openTitleEditor({
-                  titleKey: makeTeamTitleKey(divisionConfig.id, teamNumber),
-                  defaultTitle: `Team ${teamNumber}`,
-                  currentTitle: teamLabel,
-                  kindLabel: `Judul ${divisionLabel} · Team ${teamNumber}`,
-                })
-              }
-              aria-label={`Ubah judul ${teamLabel}`}
-              title="Ubah judul team"
-              className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-            >
-              <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() =>
+                  openTitleEditor({
+                    titleKey: makeTeamTitleKey(divisionConfig.id, teamNumber),
+                    defaultTitle: `Team ${teamNumber}`,
+                    currentTitle: teamLabel,
+                    kindLabel: `Judul ${divisionLabel} · Team ${teamNumber}`,
+                  })
+                }
+                aria-label={`Ubah judul ${teamLabel}`}
+                title="Ubah judul team"
+                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              >
+                <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <span className="text-xs sm:text-sm font-semibold text-slate-700 tabular-nums whitespace-nowrap shrink-0">
             {teamFilledCount}/{SLOTS_PER_TEAM} orang
@@ -400,6 +404,19 @@ export function TeamRosterTab({
             const isClearing = clearingSlotKey === slotKey;
 
             if (!assignedMember) {
+              if (!isAdmin) {
+                return (
+                  <li key={slotNumber} className="px-3 sm:px-4 py-2">
+                    <div className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-sm text-slate-400 flex items-center gap-2.5">
+                      <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0">
+                        {slotNumber}.
+                      </span>
+                      <span className="truncate">Slot kosong</span>
+                    </div>
+                  </li>
+                );
+              }
+
               return (
                 <li key={slotNumber} className="px-3 sm:px-4 py-2">
                   <button
@@ -435,6 +452,48 @@ export function TeamRosterTab({
               trimmedQuery && assignedMember.nickname.toLowerCase().includes(trimmedQuery),
             );
 
+            const slotInner = (
+              <>
+                <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0 pt-1 sm:pt-0">
+                  {slotNumber}.
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-sm sm:text-base break-words min-w-0 ${
+                          isSearchMatch
+                            ? 'font-bold text-[#3730A3]'
+                            : 'font-medium text-slate-900'
+                        }`}
+                      >
+                        {assignedMember.nickname}
+                      </span>
+                      {memberLeave && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 shrink-0">
+                          Izin
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: jobMeta.color,
+                        color: jobMeta.textColor,
+                      }}
+                      className="self-start sm:self-auto shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap"
+                    >
+                      {jobMeta.name}
+                    </span>
+                  </div>
+                  {memberLeave && (
+                    <p className="text-xs text-amber-800 break-words">
+                      Izin: {memberLeave.message}
+                    </p>
+                  )}
+                </div>
+              </>
+            );
+
             return (
               <li
                 key={slotNumber}
@@ -442,76 +501,48 @@ export function TeamRosterTab({
                   isSearchMatch ? 'bg-indigo-50/75' : ''
                 }`}
               >
-                <button
-                  type="button"
-                  disabled={isClearing}
-                  onClick={() => {
-                    setActionError(null);
-                    setPickerTarget({
-                      division: divisionConfig.id,
-                      divisionLabel,
-                      teamNumber,
-                      teamLabel,
-                      slotNumber,
-                    });
-                  }}
-                  className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-                >
-                  <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0 pt-1 sm:pt-0">
-                    {slotNumber}.
-                  </span>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <span
-                          className={`text-sm sm:text-base break-words min-w-0 ${
-                            isSearchMatch
-                              ? 'font-bold text-[#3730A3]'
-                              : 'font-medium text-slate-900'
-                          }`}
-                        >
-                          {assignedMember.nickname}
-                        </span>
-                        {memberLeave && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 shrink-0">
-                            Izin
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        style={{
-                          backgroundColor: jobMeta.color,
-                          color: jobMeta.textColor,
-                        }}
-                        className="self-start sm:self-auto shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap"
-                      >
-                        {jobMeta.name}
-                      </span>
-                    </div>
-                    {memberLeave && (
-                      <p className="text-xs text-amber-800 break-words">
-                        Izin: {memberLeave.message}
-                      </p>
-                    )}
-                  </div>
-                </button>
+                {isAdmin ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isClearing}
+                      onClick={() => {
+                        setActionError(null);
+                        setPickerTarget({
+                          division: divisionConfig.id,
+                          divisionLabel,
+                          teamNumber,
+                          teamLabel,
+                          slotNumber,
+                        });
+                      }}
+                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                    >
+                      {slotInner}
+                    </button>
 
-                <button
-                  type="button"
-                  disabled={isClearing}
-                  onClick={() => {
-                    void handleClearSlot(slotKey);
-                  }}
-                  aria-label={`Keluarkan ${assignedMember.nickname} dari ${divisionLabel} ${teamLabel} Slot ${slotNumber}`}
-                  title="Keluarkan dari slot"
-                  className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
-                >
-                  {isClearing ? (
-                    <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <X aria-hidden="true" className="w-4 h-4" />
-                  )}
-                </button>
+                    <button
+                      type="button"
+                      disabled={isClearing}
+                      onClick={() => {
+                        void handleClearSlot(slotKey);
+                      }}
+                      aria-label={`Keluarkan ${assignedMember.nickname} dari ${divisionLabel} ${teamLabel} Slot ${slotNumber}`}
+                      title="Keluarkan dari slot"
+                      className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
+                    >
+                      {isClearing ? (
+                        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <X aria-hidden="true" className="w-4 h-4" />
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 flex items-start sm:items-center gap-2.5">
+                    {slotInner}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -546,20 +577,23 @@ export function TeamRosterTab({
             Lineup
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Pilih anggota dari Daftar Anggota untuk mengisi tiap team ({TEAMS_PER_DIVISION} team ×{' '}
-            {SLOTS_PER_TEAM} orang).
+            {isAdmin
+              ? `Pilih anggota dari Daftar Anggota untuk mengisi tiap team (${TEAMS_PER_DIVISION} team × ${SLOTS_PER_TEAM} orang).`
+              : `Susunan team guild (${TEAMS_PER_DIVISION} team × ${SLOTS_PER_TEAM} orang).`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsPublishModalOpen(true)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] active:scale-[0.98] text-sm font-bold text-slate-950 shadow-xs transition-all duration-150 inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2"
-          >
-            <Megaphone aria-hidden="true" className="w-4 h-4" />
-            <span>Publikasikan Lineup</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsPublishModalOpen(true)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] active:scale-[0.98] text-sm font-bold text-slate-950 shadow-xs transition-all duration-150 inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2"
+            >
+              <Megaphone aria-hidden="true" className="w-4 h-4" />
+              <span>Publikasikan Lineup</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -774,22 +808,24 @@ export function TeamRosterTab({
             >
               {getDivisionLabel(currentDivisionConfig)}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                openTitleEditor({
-                  titleKey: makeDivisionTitleKey(currentDivisionConfig.id),
-                  defaultTitle: currentDivisionConfig.label,
-                  currentTitle: getDivisionLabel(currentDivisionConfig),
-                  kindLabel: `Judul Divisi (${currentDivisionConfig.label})`,
-                })
-              }
-              aria-label={`Ubah judul divisi ${getDivisionLabel(currentDivisionConfig)}`}
-              title="Ubah judul divisi"
-              className="min-h-[44px] min-w-[44px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-            >
-              <Pencil aria-hidden="true" className="w-4 h-4" />
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() =>
+                  openTitleEditor({
+                    titleKey: makeDivisionTitleKey(currentDivisionConfig.id),
+                    defaultTitle: currentDivisionConfig.label,
+                    currentTitle: getDivisionLabel(currentDivisionConfig),
+                    kindLabel: `Judul Divisi (${currentDivisionConfig.label})`,
+                  })
+                }
+                aria-label={`Ubah judul divisi ${getDivisionLabel(currentDivisionConfig)}`}
+                title="Ubah judul divisi"
+                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              >
+                <Pencil aria-hidden="true" className="w-4 h-4" />
+              </button>
+            )}
           </div>
           <span className="text-slate-700 font-medium tabular-nums">
             {currentDivisionCount} / {maxSlotsPerDivision} slot terisi · {signups.length} anggota
@@ -879,7 +915,7 @@ export function TeamRosterTab({
         </AnimatePresence>
       )}
 
-      {pickerTarget && (
+      {isAdmin && pickerTarget && (
         <MemberPickerModal
           division={pickerTarget.division}
           divisionLabel={pickerTarget.divisionLabel}
@@ -905,7 +941,7 @@ export function TeamRosterTab({
         />
       )}
 
-      {editingTitleTarget && (
+      {isAdmin && editingTitleTarget && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
           onClick={() => {
@@ -1021,7 +1057,7 @@ export function TeamRosterTab({
           </div>
         </div>
       )}
-      {isPublishModalOpen && (
+      {isAdmin && isPublishModalOpen && (
         <PublishLineupModal
           onClose={() => setIsPublishModalOpen(false)}
           onNotify={onNotify}

@@ -12,7 +12,7 @@ import {
 import { motion } from 'motion/react';
 import { getJobByName } from '../constants/jobs';
 import { deleteGuildEventLeave, upsertGuildEventLeave } from '../lib/supabase';
-import type { GuildEventLeave, GuildLeagueSignup } from '../types/signup';
+import type { AuthUser, GuildEventLeave, GuildLeagueSignup } from '../types/signup';
 import type { ToastData } from './Toast';
 
 const MAX_MESSAGE_LENGTH = 200;
@@ -21,6 +21,8 @@ interface LeaveRequestModalProps {
   eventKey: string;
   eventName: string;
   eventDateLabel: string;
+  isAdmin: boolean;
+  currentUser: AuthUser;
   signups: GuildLeagueSignup[];
   leaveBySignupId: Map<string, GuildEventLeave>;
   onClose: () => void;
@@ -32,14 +34,20 @@ export function LeaveRequestModal({
   eventKey,
   eventName,
   eventDateLabel,
+  isAdmin,
+  currentUser,
   signups,
   leaveBySignupId,
   onClose,
   onSaved,
   onNotify,
 }: LeaveRequestModalProps) {
-  const [selectedSignupId, setSelectedSignupId] = useState<string>('');
-  const [message, setMessage] = useState('');
+  const [selectedSignupId, setSelectedSignupId] = useState<string>(() =>
+    isAdmin ? '' : currentUser.id,
+  );
+  const [message, setMessage] = useState(() =>
+    isAdmin ? '' : (leaveBySignupId.get(currentUser.id)?.message ?? ''),
+  );
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [touched, setTouched] = useState(false);
@@ -67,12 +75,24 @@ export function LeaveRequestModal({
     );
   }, [sortedSignups, memberSearch]);
 
-  const selectedMember = useMemo(
-    () => signups.find((m) => m.id === selectedSignupId) ?? null,
-    [signups, selectedSignupId],
-  );
+  const effectiveSignupId = isAdmin ? selectedSignupId : currentUser.id;
 
-  const existingLeave = selectedSignupId ? leaveBySignupId.get(selectedSignupId) : undefined;
+  const selectedMember = useMemo(() => {
+    const found = signups.find((m) => m.id === effectiveSignupId);
+    if (found) return found;
+    if (!isAdmin) {
+      return {
+        id: currentUser.id,
+        nickname: currentUser.nickname,
+        job: currentUser.job,
+        role: currentUser.role,
+        created_at: '',
+      };
+    }
+    return null;
+  }, [signups, effectiveSignupId, isAdmin, currentUser]);
+
+  const existingLeave = effectiveSignupId ? leaveBySignupId.get(effectiveSignupId) : undefined;
 
   const isBusy = isSaving || isDeleting;
 
@@ -106,6 +126,7 @@ export function LeaveRequestModal({
   }, [isDropdownOpen]);
 
   function handleSelectMember(member: GuildLeagueSignup) {
+    if (!isAdmin) return;
     setSelectedSignupId(member.id);
     const currentLeave = leaveBySignupId.get(member.id);
     setMessage(currentLeave ? currentLeave.message : '');
@@ -114,7 +135,7 @@ export function LeaveRequestModal({
     setErrorMessage(null);
   }
 
-  const nicknameError = !selectedSignupId ? 'Pilih nickname anggota terlebih dahulu.' : null;
+  const nicknameError = !effectiveSignupId ? 'Pilih nickname anggota terlebih dahulu.' : null;
   const trimmedMessage = message.trim();
   const messageError =
     trimmedMessage.length === 0
@@ -217,7 +238,27 @@ export function LeaveRequestModal({
               Nickname
             </label>
 
-            {signups.length === 0 ? (
+            {!isAdmin && selectedMember ? (
+              <div className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                    {selectedMember.nickname}
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: getJobByName(selectedMember.job).color,
+                      color: getJobByName(selectedMember.job).textColor,
+                    }}
+                    className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap"
+                  >
+                    {getJobByName(selectedMember.job).name}
+                  </span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                  Akun Saya
+                </span>
+              </div>
+            ) : signups.length === 0 ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm text-slate-500">
                 Belum ada anggota terdaftar di List Anggota. Silakan daftar nick terlebih dahulu.
               </div>
@@ -366,7 +407,7 @@ export function LeaveRequestModal({
               rows={3}
               maxLength={MAX_MESSAGE_LENGTH}
               value={message}
-              disabled={isBusy || signups.length === 0}
+              disabled={isBusy || (isAdmin && signups.length === 0)}
               placeholder="Contoh: Berhalangan hadir karena lembur / acara keluarga."
               onChange={(e) => {
                 setMessage(e.target.value);
@@ -433,7 +474,7 @@ export function LeaveRequestModal({
             </button>
             <button
               type="submit"
-              disabled={isBusy || signups.length === 0}
+              disabled={isBusy || (isAdmin && signups.length === 0)}
               className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
             >
               {isSaving ? (

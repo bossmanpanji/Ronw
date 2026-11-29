@@ -7,11 +7,12 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Shield,
   Trash2,
   X,
 } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
-import type { GuildEventLeave, GuildLeagueSignup } from '../types/signup';
+import type { AuthUser, GuildEventLeave, GuildLeagueSignup } from '../types/signup';
 import { downloadSignupsCsv } from '../utils/csv';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { EditMemberModal } from './EditMemberModal';
@@ -22,19 +23,25 @@ import {
 } from './JobFilterDropdown';
 
 interface SignupListProps {
+  currentUser: AuthUser;
+  sessionToken: string;
   signups: GuildLeagueSignup[];
   leaveBySignupId?: Map<string, GuildEventLeave>;
   isLoading: boolean;
   error: string | null;
   onRefresh: () => Promise<void> | void;
+  onCurrentUserUpdated: (nextUser: AuthUser) => void;
 }
 
 export function SignupList({
+  currentUser,
+  sessionToken,
   signups,
   leaveBySignupId,
   isLoading,
   error,
   onRefresh,
+  onCurrentUserUpdated,
 }: SignupListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [jobFilter, setJobFilter] = useState<JobFilterValue>({ kind: 'all' });
@@ -42,6 +49,7 @@ export function SignupList({
   const [deletingMember, setDeletingMember] = useState<GuildLeagueSignup | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
+  const isAdmin = currentUser.role === 'admin';
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const hasActiveFilter = Boolean(trimmedQuery) || jobFilter.kind !== 'all';
 
@@ -201,10 +209,16 @@ export function SignupList({
             {filteredEntries.map(({ member, orderNumber }) => {
               const jobMeta = getJobByName(member.job);
               const memberLeave = leaveBySignupId?.get(member.id);
+              const isSelf = member.id === currentUser.id;
+              const canEdit = isAdmin || isSelf;
+              const canDelete = isAdmin;
+
               return (
                 <li
                   key={member.id}
-                  className="px-4 sm:px-5 py-3 min-h-[56px] flex items-center justify-between gap-2 sm:gap-3"
+                  className={`px-4 sm:px-5 py-3 min-h-[56px] flex items-center justify-between gap-2 sm:gap-3 ${
+                    isSelf ? 'bg-indigo-50/40' : ''
+                  }`}
                 >
                   <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                     <span className="text-xs font-medium text-slate-400 tabular-nums w-6 shrink-0 pt-1 sm:pt-0">
@@ -216,6 +230,17 @@ export function SignupList({
                           <span className="text-sm sm:text-base font-medium text-slate-900 break-words min-w-0">
                             {member.nickname}
                           </span>
+                          {isSelf && (
+                            <span className="text-xs font-semibold text-[#3730A3] shrink-0">
+                              (Akun Saya)
+                            </span>
+                          )}
+                          {isAdmin && member.role === 'admin' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 shrink-0">
+                              <Shield aria-hidden="true" className="w-3 h-3" />
+                              <span>Admin</span>
+                            </span>
+                          )}
                           {memberLeave && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 shrink-0">
                               Izin
@@ -240,32 +265,38 @@ export function SignupList({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionNotice(null);
-                        setEditingMember(member);
-                      }}
-                      aria-label={`Edit ${member.nickname}`}
-                      title="Edit"
-                      className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-slate-100 active:scale-[0.97] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-                    >
-                      <Pencil aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionNotice(null);
-                        setDeletingMember(member);
-                      }}
-                      aria-label={`Hapus ${member.nickname}`}
-                      title="Hapus"
-                      className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 active:scale-[0.97] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
-                    >
-                      <Trash2 aria-hidden="true" className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {(canEdit || canDelete) && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionNotice(null);
+                            setEditingMember(member);
+                          }}
+                          aria-label={isSelf ? 'Edit akun saya' : `Edit ${member.nickname}`}
+                          title={isSelf ? 'Edit akun saya' : 'Edit'}
+                          className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-slate-100 active:scale-[0.97] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                        >
+                          <Pencil aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionNotice(null);
+                            setDeletingMember(member);
+                          }}
+                          aria-label={`Hapus ${member.nickname}`}
+                          title="Hapus"
+                          className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 active:scale-[0.97] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                        >
+                          <Trash2 aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -275,11 +306,17 @@ export function SignupList({
 
       {editingMember && (
         <EditMemberModal
+          sessionToken={sessionToken}
+          isAdmin={isAdmin}
+          isSelf={editingMember.id === currentUser.id}
           member={editingMember}
           onClose={() => setEditingMember(null)}
-          onSaved={async () => {
+          onSaved={async (updatedUser) => {
+            if (updatedUser.id === currentUser.id) {
+              onCurrentUserUpdated(updatedUser);
+            }
             setEditingMember(null);
-            setActionNotice('Data anggota berhasil diperbarui');
+            setActionNotice('Data akun berhasil diperbarui');
             await onRefresh();
           }}
         />
@@ -287,6 +324,7 @@ export function SignupList({
 
       {deletingMember && (
         <DeleteConfirmModal
+          sessionToken={sessionToken}
           member={deletingMember}
           onClose={() => setDeletingMember(null)}
           onDeleted={async () => {

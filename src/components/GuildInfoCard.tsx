@@ -9,6 +9,7 @@ const TARGET_SIZE_PX = 256;
 
 interface GuildInfoCardProps {
   logoUrl: string | null;
+  isAdmin?: boolean;
   onLogoSaved: (nextLogoUrl: string) => void;
   onNotify: (toast: Omit<ToastData, 'id'>) => void;
 }
@@ -97,11 +98,17 @@ function DiscordIcon() {
   );
 }
 
-export function GuildInfoCard({ logoUrl, onLogoSaved, onNotify }: GuildInfoCardProps) {
+export function GuildInfoCard({
+  logoUrl,
+  isAdmin = false,
+  onLogoSaved,
+  onNotify,
+}: GuildInfoCardProps) {
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    if (!isAdmin) return;
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || isUploading) return;
@@ -157,46 +164,64 @@ export function GuildInfoCard({ logoUrl, onLogoSaved, onNotify }: GuildInfoCardP
       aria-label="Informasi Guild JAVAGLITCH"
       className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5"
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        disabled={isUploading}
-        onChange={handleFileChange}
-        className="sr-only"
-        aria-label="Upload logo guild"
-      />
+      {isAdmin && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          disabled={isUploading}
+          onChange={handleFileChange}
+          className="sr-only"
+          aria-label="Upload logo guild"
+        />
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-          <button
-            type="button"
-            disabled={isUploading}
-            onClick={() => fileInputRef.current?.click()}
-            aria-label={logoUrl ? 'Ganti logo guild' : 'Upload logo guild'}
-            title={logoUrl ? 'Klik untuk ganti logo' : 'Klik untuk upload logo'}
-            className="relative w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#3730A3]/60 hover:bg-indigo-50/40 transition-colors overflow-hidden flex items-center justify-center shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-70"
-          >
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt="Logo Guild JAVAGLITCH"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="flex flex-col items-center justify-center gap-1 text-slate-500 group-hover:text-[#3730A3] transition-colors px-1">
-                <ImagePlus aria-hidden="true" className="w-5 h-5" />
-                <span className="text-[11px] font-semibold leading-tight text-center">
-                  Logo
+          {isAdmin ? (
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label={logoUrl ? 'Ganti logo guild' : 'Upload logo guild'}
+              title={logoUrl ? 'Klik untuk ganti logo' : 'Klik untuk upload logo'}
+              className="relative w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#3730A3]/60 hover:bg-indigo-50/40 transition-colors overflow-hidden flex items-center justify-center shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-70"
+            >
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt="Logo Guild JAVAGLITCH"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-1 text-slate-500 group-hover:text-[#3730A3] transition-colors px-1">
+                  <ImagePlus aria-hidden="true" className="w-5 h-5" />
+                  <span className="text-[11px] font-semibold leading-tight text-center">
+                    Logo
+                  </span>
+                </div>
+              )}
+              {isUploading && (
+                <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
+                  <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-[#3730A3]" />
+                </div>
+              )}
+            </button>
+          ) : (
+            <div className="relative w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt="Logo Guild JAVAGLITCH"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-lg font-extrabold tracking-tight text-[#3730A3]">
+                  JG
                 </span>
-              </div>
-            )}
-            {isUploading && (
-              <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-[#3730A3]" />
-              </div>
-            )}
-          </button>
+              )}
+            </div>
+          )}
 
           <div className="min-w-0 space-y-1">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
