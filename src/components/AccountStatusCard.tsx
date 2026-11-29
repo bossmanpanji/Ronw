@@ -1,4 +1,4 @@
-import { LogOut, Pencil, Shield, Swords, User } from 'lucide-react';
+import { LogOut, MessageSquare, Pencil, Shield, Swords, User } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
 import {
   formatPartySlotLabel,
@@ -22,6 +22,9 @@ interface AccountStatusCardProps {
   lineupPositions: UserLineupPosition[];
   hasCurrentUserLeave?: boolean;
   leaveMessage?: string | null;
+  unreadMessagesCount?: number;
+  isMessagesActive?: boolean;
+  onOpenMessages: () => void;
   onEdit: () => void;
   onLogout: () => void;
 }
@@ -31,6 +34,9 @@ export function AccountStatusCard({
   lineupPositions,
   hasCurrentUserLeave = false,
   leaveMessage,
+  unreadMessagesCount = 0,
+  isMessagesActive = false,
+  onOpenMessages,
   onEdit,
   onLogout,
 }: AccountStatusCardProps) {
@@ -111,22 +117,47 @@ export function AccountStatusCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenMessages}
+            aria-pressed={isMessagesActive}
+            className={`flex-1 sm:flex-initial min-h-[40px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
+              isMessagesActive
+                ? 'border-[#3730A3] bg-[#3730A3] text-white shadow-sm shadow-indigo-950/15'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-[#3730A3]'
+            }`}
+          >
+            <MessageSquare aria-hidden="true" className="w-4 h-4 shrink-0" />
+            <span>Pesan</span>
+            {unreadMessagesCount > 0 && (
+              <span
+                className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
+                  isMessagesActive
+                    ? 'bg-white text-[#3730A3]'
+                    : 'bg-[#3730A3] text-white'
+                }`}
+              >
+                {unreadMessagesCount}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onEdit}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-[#3730A3] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+            className="flex-1 sm:flex-initial min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-[#3730A3] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
           >
-            <Pencil aria-hidden="true" className="w-4 h-4" />
+            <Pencil aria-hidden="true" className="w-4 h-4 shrink-0" />
             <span>Edit Data</span>
           </button>
 
           <button
             type="button"
             onClick={onLogout}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+            className="flex-1 sm:flex-initial min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
           >
-            <LogOut aria-hidden="true" className="w-4 h-4" />
+            <LogOut aria-hidden="true" className="w-4 h-4 shrink-0" />
             <span>Keluar</span>
           </button>
         </div>

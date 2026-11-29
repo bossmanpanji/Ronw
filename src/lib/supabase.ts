@@ -9,11 +9,13 @@ import type {
   AuthUser,
   GuildAnnouncement,
   GuildEventLeave,
+  GuildInboxSummary,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
   GuildLeagueSignup,
   GuildLineupParty,
   GuildLineupPartySlot,
+  GuildPlayerMessage,
   MemberRole,
 } from '../types/signup';
 import { isSafeDisplayImageUrl, type ProcessedUploadImage } from '../utils/image';
@@ -101,12 +103,32 @@ function toFriendlyErrorMessage(error: unknown, fallback: string): string {
     if (rawOriginal.includes('ERR_NOT_FOUND')) {
       return 'Data akun tidak ditemukan.';
     }
+    if (rawOriginal.includes('ERR_SELF_MESSAGE')) {
+      return 'Tidak dapat mengirim pesan ke akun sendiri.';
+    }
+    if (rawOriginal.includes('ERR_EMPTY_MESSAGE')) {
+      return 'Isi pesan tidak boleh kosong.';
+    }
+    if (rawOriginal.includes('ERR_MESSAGE_TOO_LONG')) {
+      return 'Panjang pesan maksimal 1000 karakter.';
+    }
+    if (rawOriginal.includes('ERR_RECIPIENT_NOT_FOUND')) {
+      return 'Pemain tujuan tidak ditemukan.';
+    }
     if (
       code === 'PGRST202' ||
       code === '42883' ||
       raw.includes('could not find the function') ||
       (raw.includes('function') && raw.includes('does not exist'))
     ) {
+      if (
+        raw.includes('guild_list_inbox') ||
+        raw.includes('guild_list_messages') ||
+        raw.includes('guild_send_message') ||
+        raw.includes('guild_mark_messages_read')
+      ) {
+        return 'Fitur pesan antar pemain belum diaktifkan di Supabase. Jalankan skrip SQL Pesan Antar Pemain di Supabase SQL Editor terlebih dahulu.';
+      }
       return 'Fungsi login membership belum dibuat di Supabase. Jalankan skrip SQL Membership di Supabase SQL Editor terlebih dahulu.';
     }
 
@@ -1684,3 +1706,229 @@ export async function deleteGuildAnnouncement(): Promise<void> {
     );
   }
 }
+
+export const MAX_PLAYER_MESSAGE_LENGTH = 1000;
+
+function isMessagingFunctionMissingError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code: unknown }).code) : '';
+  const raw =
+    'message' in error ? String((error as { message: unknown }).message).toLowerCase() : '';
+  return (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    raw.includes('could not find the function') ||
+    (raw.includes('function') && raw.includes('does not exist')) ||
+    (raw.includes('relation') && raw.includes('does not exist'))
+  );
+}
+
+function getUserMessageChannelName(userId: string): string {
+  return `guild-dm-user:${sanitizeStorageSegment(userId)}`;
+}
+
+async function broadcastMessageSignal(
+  targetUserId: string,
+  eventName: 'message:new' | 'message:read',
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const client = getSupabaseClient();
+  const safeId = sanitizeStorageSegment(targetUserId);
+  if (!client || !safeId) return;
+
+  const channel = client.channel(getUserMessageChannelName(safeId));
+  try {
+    await channel.httpSend(eventName, payload);
+  } catch {
+    // Ignore transient realtime broadcast issues; database state remains authoritative
+  } finally {
+    void client.removeChannel(channel);
+  }
+}
+
+export async function fetchGuildInbox(
+  token: string,
+  options?: { silentIfNotSetup?: boolean },
+): Promise<GuildInboxSummary[]> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client.rpc('guild_list_inbox', {
+    p_token: token,
+  });
+
+  if (error) {
+    if (options?.silentIfNotSetup && isMessagingFunctionMissingError(error)) {
+      return [];
+    }
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat daftar pesan. Silakan coba muat ulang.'),
+    );
+  }
+
+  return ((data ?? []) as GuildInboxSummary[]).map((row) => ({
+    partner_id: String(row.partner_id),
+    last_message_id: String(row.last_message_id),
+    last_sender_id: String(row.last_sender_id),
+    last_body: String(row.last_body ?? ''),
+    last_created_at: String(row.last_created_at),
+    unread_count: Number(row.unread_count ?? 0),
+  }));
+}
+
+export async function fetchGuildConversationMessages(
+  token: string,
+  partnerId: string,
+): Promise<GuildPlayerMessage[]> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client.rpc('guild_list_messages', {
+    p_token: token,
+    p_partner_id: partnerId,
+  });
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat riwayat percakapan. Silakan coba lagi.'),
+    );
+  }
+
+  return ((data ?? []) as GuildPlayerMessage[]).map((row) => ({
+    id: String(row.id),
+    sender_id: String(row.sender_id),
+    recipient_id: String(row.recipient_id),
+    body: String(row.body ?? ''),
+    read_at: row.read_at ? String(row.read_at) : null,
+    created_at: String(row.created_at),
+  }));
+}
+
+export async function sendGuildPlayerMessage(
+  token: string,
+  recipientId: string,
+  body: string,
+): Promise<GuildPlayerMessage> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const cleanBody = body.trim();
+  if (!cleanBody) {
+    throw new Error('Isi pesan tidak boleh kosong.');
+  }
+  if (cleanBody.length > MAX_PLAYER_MESSAGE_LENGTH) {
+    throw new Error(`Panjang pesan maksimal ${MAX_PLAYER_MESSAGE_LENGTH} karakter.`);
+  }
+
+  const { data, error } = await client.rpc('guild_send_message', {
+    p_token: token,
+    p_recipient_id: recipientId,
+    p_body: cleanBody,
+  });
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal mengirim pesan. Silakan coba lagi.'),
+    );
+  }
+
+  const rawRow = Array.isArray(data) ? data[0] : data;
+  const row = rawRow as GuildPlayerMessage | null;
+  if (!row || typeof row.id !== 'string') {
+    throw new Error('Respons pengiriman pesan tidak valid.');
+  }
+
+  const savedMessage: GuildPlayerMessage = {
+    id: String(row.id),
+    sender_id: String(row.sender_id),
+    recipient_id: String(row.recipient_id),
+    body: String(row.body),
+    read_at: row.read_at ? String(row.read_at) : null,
+    created_at: String(row.created_at),
+  };
+
+  void broadcastMessageSignal(savedMessage.recipient_id, 'message:new', {
+    id: savedMessage.id,
+    sender_id: savedMessage.sender_id,
+    recipient_id: savedMessage.recipient_id,
+    created_at: savedMessage.created_at,
+  });
+
+  return savedMessage;
+}
+
+export async function markGuildConversationRead(
+  token: string,
+  partnerId: string,
+  currentUserId: string,
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  const { error } = await client.rpc('guild_mark_messages_read', {
+    p_token: token,
+    p_partner_id: partnerId,
+  });
+
+  if (error) {
+    if (isMessagingFunctionMissingError(error)) return;
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memperbarui status baca pesan.'),
+    );
+  }
+
+  void broadcastMessageSignal(partnerId, 'message:read', {
+    reader_id: currentUserId,
+  });
+}
+
+export function subscribeToPlayerMessages(
+  userId: string,
+  handlers: {
+    onNewMessage: (payload: {
+      id?: string;
+      sender_id?: string;
+      recipient_id?: string;
+      created_at?: string;
+    }) => void;
+    onMessagesRead: (payload: { reader_id?: string }) => void;
+  },
+): () => void {
+  const client = getSupabaseClient();
+  const safeId = sanitizeStorageSegment(userId);
+  if (!client || !safeId) {
+    return () => {};
+  }
+
+  const channel = client
+    .channel(getUserMessageChannelName(safeId), {
+      config: { broadcast: { self: false } },
+    })
+    .on('broadcast', { event: 'message:new' }, (message) => {
+      const payload = (message.payload ?? {}) as {
+        id?: string;
+        sender_id?: string;
+        recipient_id?: string;
+        created_at?: string;
+      };
+      handlers.onNewMessage(payload);
+    })
+    .on('broadcast', { event: 'message:read' }, (message) => {
+      const payload = (message.payload ?? {}) as { reader_id?: string };
+      handlers.onMessagesRead(payload);
+    })
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+

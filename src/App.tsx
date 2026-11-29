@@ -9,6 +9,7 @@ import { EventCountdown } from './components/EventCountdown';
 import { GuildInfoCard } from './components/GuildInfoCard';
 import { JobSummaryCard } from './components/JobSummaryCard';
 import { LeaveRequestModal } from './components/LeaveRequestModal';
+import { MessagesTab, type MessageRealtimeSignal } from './components/MessagesTab';
 import { PartyTetapTab } from './components/PartyTetapTab';
 import { RegistrationForm } from './components/RegistrationForm';
 import { SignupList } from './components/SignupList';
@@ -25,6 +26,7 @@ import {
   fetchFixedPartyOrder,
   fetchGuildAnnouncement,
   fetchGuildEventLeaves,
+  fetchGuildInbox,
   fetchGuildLeagueFixedParties,
   fetchGuildLeagueFixedPartySlots,
   fetchGuildLeagueSignups,
@@ -34,17 +36,20 @@ import {
   fetchGuildLogo,
   fetchMemberOrder,
   logoutSession,
+  subscribeToPlayerMessages,
 } from './lib/supabase';
 import type {
   AuthSession,
   AuthUser,
   GuildAnnouncement,
   GuildEventLeave,
+  GuildInboxSummary,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
   GuildLeagueSignup,
   GuildLineupParty,
   GuildLineupPartySlot,
+  GuildPlayerMessage,
 } from './types/signup';
 import {
   getUpcomingGuildEvents,
@@ -54,7 +59,7 @@ import {
 import { isSafeDisplayImageUrl } from './utils/image';
 import { sortBySavedOrder } from './utils/order';
 
-type ActiveTab = 'signup' | 'roster' | 'party';
+type ActiveTab = 'signup' | 'roster' | 'party' | 'messages';
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -103,6 +108,22 @@ export default function App() {
   const [isCancellingLeave, setIsCancellingLeave] = useState(false);
   const [isEditingSelf, setIsEditingSelf] = useState(false);
 
+  const [messageInbox, setMessageInbox] = useState<GuildInboxSummary[]>([]);
+  const [isInboxLoading, setIsInboxLoading] = useState(false);
+  const [inboxError, setInboxError] = useState<string | null>(null);
+  const [selectedChatPartnerId, setSelectedChatPartnerId] = useState<string | null>(null);
+  const [realtimeMessageSignal, setRealtimeMessageSignal] =
+    useState<MessageRealtimeSignal | null>(null);
+
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const lastMainTabRef = useRef<'signup' | 'roster' | 'party'>('signup');
+  const tabContentRef = useRef<HTMLDivElement | null>(null);
+  const selectedPartnerRef = useRef<string | null>(selectedChatPartnerId);
+  selectedPartnerRef.current = selectedChatPartnerId;
+  const signupsRef = useRef<GuildLeagueSignup[]>(signups);
+  signupsRef.current = signups;
+
   const isAdmin = session?.user.role === 'admin';
 
   const showToast = useCallback((nextToast: Omit<ToastData, 'id'>) => {
@@ -124,6 +145,10 @@ export default function App() {
     setSignupsError(null);
     setLeaveModalEventState(null);
     setIsEditingSelf(false);
+    setMessageInbox([]);
+    setInboxError(null);
+    setSelectedChatPartnerId(null);
+    setRealtimeMessageSignal(null);
     setActiveTab('signup');
     if (token) {
       void logoutSession(token);
@@ -418,6 +443,130 @@ export default function App() {
     [session, selectedEventState, loadEventLeaves, showToast],
   );
 
+  const loadMessageInbox = useCallback(
+    async (options?: { tokenOverride?: string; silentIfNotSetup?: boolean }) => {
+      const activeToken = options?.tokenOverride ?? session?.token;
+      if (!activeToken) {
+        setMessageInbox([]);
+        setInboxError(null);
+        setIsInboxLoading(false);
+        return;
+      }
+
+      setIsInboxLoading(true);
+      setInboxError(null);
+      try {
+        const rows = await fetchGuildInbox(activeToken, {
+          silentIfNotSetup: options?.silentIfNotSetup,
+        });
+        setMessageInbox(rows);
+      } catch (error) {
+        const msg =
+          error instanceof Error
+            ? error.message
+            : 'Gagal memuat daftar pesan. Silakan coba muat ulang.';
+        setInboxError(msg);
+      } finally {
+        setIsInboxLoading(false);
+      }
+    },
+    [session?.token],
+  );
+
+  const handleInboxMarkedRead = useCallback((partnerId: string) => {
+    setMessageInbox((prev) =>
+      prev.map((item) =>
+        item.partner_id === partnerId ? { ...item, unread_count: 0 } : item,
+      ),
+    );
+  }, []);
+
+  const handleInboxUpdatedFromSend = useCallback((message: GuildPlayerMessage) => {
+    setMessageInbox((prev) => {
+      const next = prev.filter((item) => item.partner_id !== message.recipient_id);
+      return [
+        {
+          partner_id: message.recipient_id,
+          last_message_id: message.id,
+          last_sender_id: message.sender_id,
+          last_body: message.body,
+          last_created_at: message.created_at,
+          unread_count: 0,
+        },
+        ...next,
+      ];
+    });
+  }, []);
+
+  const totalUnreadMessages = useMemo(
+    () => messageInbox.reduce((sum, item) => sum + Math.max(0, item.unread_count), 0),
+    [messageInbox],
+  );
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    const token = session?.token;
+    if (!userId || !token) return;
+
+    const unsubscribe = subscribeToPlayerMessages(userId, {
+      onNewMessage: (payload) => {
+        void loadMessageInbox({ tokenOverride: token, silentIfNotSetup: true });
+        if (payload.sender_id) {
+          setRealtimeMessageSignal({
+            type: 'new',
+            partnerId: payload.sender_id,
+            nonce: Date.now(),
+          });
+
+          const isViewingSameThread =
+            activeTabRef.current === 'messages' &&
+            selectedPartnerRef.current === payload.sender_id;
+          if (!isViewingSameThread) {
+            const sender = signupsRef.current.find((m) => m.id === payload.sender_id);
+            showToast({
+              type: 'success',
+              title: 'Pesan baru masuk',
+              message: sender
+                ? `${sender.nickname} mengirim pesan baru untukmu.`
+                : 'Kamu menerima pesan baru dari anggota guild.',
+            });
+          }
+        }
+      },
+      onMessagesRead: (payload) => {
+        if (payload.reader_id) {
+          setRealtimeMessageSignal({
+            type: 'read',
+            partnerId: payload.reader_id,
+            nonce: Date.now(),
+          });
+        }
+      },
+    });
+
+    function handleVisibilityOrFocus() {
+      if (document.visibilityState === 'visible') {
+        void loadMessageInbox({ tokenOverride: token, silentIfNotSetup: true });
+        if (activeTabRef.current === 'messages' && selectedPartnerRef.current) {
+          setRealtimeMessageSignal({
+            type: 'new',
+            partnerId: selectedPartnerRef.current,
+            nonce: Date.now(),
+          });
+        }
+      }
+    }
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [session?.user.id, session?.token, loadMessageInbox, showToast]);
+
   const refreshAll = useCallback(
     async (tokenOverride?: string) => {
       await Promise.all([
@@ -428,6 +577,7 @@ export default function App() {
         loadGuildLogo(),
         loadEventLeaves(),
         loadAnnouncement(),
+        loadMessageInbox({ tokenOverride, silentIfNotSetup: true }),
       ]);
     },
     [
@@ -438,6 +588,7 @@ export default function App() {
       loadGuildLogo,
       loadEventLeaves,
       loadAnnouncement,
+      loadMessageInbox,
     ],
   );
 
@@ -445,7 +596,12 @@ export default function App() {
     void refreshAll();
   }, [refreshAll]);
 
-  const tabs: { id: ActiveTab; label: string; count?: number; icon: typeof UserPlus }[] = [
+  const tabs: {
+    id: 'signup' | 'roster' | 'party';
+    label: string;
+    count?: number;
+    icon: typeof UserPlus;
+  }[] = [
     { id: 'signup', label: 'List Anggota', count: orderedSignups.length, icon: UserPlus },
     { id: 'roster', label: 'Lineup', icon: Users },
     { id: 'party', label: 'Party Tetap', count: orderedFixedParties.length, icon: Shield },
@@ -514,6 +670,19 @@ export default function App() {
               lineupPositions={userLineupPositions}
               hasCurrentUserLeave={hasCurrentUserLeave}
               leaveMessage={currentUserLeave?.message ?? null}
+              unreadMessagesCount={totalUnreadMessages}
+              isMessagesActive={activeTab === 'messages'}
+              onOpenMessages={() => {
+                if (activeTab === 'messages') {
+                  setActiveTab(lastMainTabRef.current);
+                  return;
+                }
+                setActiveTab('messages');
+                void loadMessageInbox();
+                requestAnimationFrame(() => {
+                  tabContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
+              }}
               onEdit={() => setIsEditingSelf(true)}
               onLogout={handleLogout}
             />
@@ -536,8 +705,11 @@ export default function App() {
                     aria-selected={isSelected}
                     whileHover={{ scale: isSelected ? 1 : 1.02 }}
                     whileTap={{ scale: 0.97 }}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative min-h-[48px] sm:min-h-[52px] px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-base font-bold whitespace-nowrap transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
+                    onClick={() => {
+                      lastMainTabRef.current = tab.id;
+                      setActiveTab(tab.id);
+                    }}
+                    className={`relative min-h-[48px] sm:min-h-[52px] px-2 sm:px-3 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm md:text-base font-bold whitespace-nowrap transition-colors duration-150 flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
                       isSelected
                         ? 'text-white'
                         : 'text-slate-700 hover:text-[#3730A3] hover:bg-slate-50'
@@ -550,12 +722,12 @@ export default function App() {
                         className="absolute inset-0 rounded-xl bg-[#3730A3] shadow-md shadow-indigo-950/20"
                       />
                     )}
-                    <span className="relative z-10 flex items-center justify-center gap-1 sm:gap-2 min-w-0">
-                      <Icon aria-hidden="true" className="hidden sm:block w-5 h-5 shrink-0" />
+                    <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0">
+                      <Icon aria-hidden="true" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                       <span className="truncate">{tab.label}</span>
                       {tab.count !== undefined && (
                         <span
-                          className={`text-[11px] sm:text-sm font-bold tabular-nums shrink-0 ${
+                          className={`text-[11px] sm:text-xs font-bold tabular-nums shrink-0 ${
                             isSelected ? 'text-indigo-100' : 'text-slate-500'
                           }`}
                         >
@@ -574,46 +746,55 @@ export default function App() {
               <JobSummaryCard signups={[]} isLoading={false} />
             </div>
           ) : (
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
-                }}
-                exit={{
-                  opacity: 0,
-                  y: -6,
-                  transition: { duration: 0.15, ease: [0.4, 0, 1, 1] },
-                }}
-              >
-                {activeTab === 'signup' ? (
-                  <div className="max-w-2xl mx-auto space-y-8 sm:space-y-10">
-                    {isAdmin && (
-                      <RegistrationForm
+            <div ref={tabContentRef}>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    y: -6,
+                    transition: { duration: 0.15, ease: [0.4, 0, 1, 1] },
+                  }}
+                >
+                  {activeTab === 'signup' ? (
+                    <div className="max-w-2xl mx-auto space-y-8 sm:space-y-10">
+                      {isAdmin && (
+                        <RegistrationForm
+                          sessionToken={session.token}
+                          onSuccess={() => refreshAll()}
+                          onNotify={showToast}
+                        />
+                      )}
+
+                      <JobSummaryCard signups={orderedSignups} isLoading={isSignupsLoading} />
+
+                      <SignupList
+                        currentUser={session.user}
                         sessionToken={session.token}
-                        onSuccess={() => refreshAll()}
+                        signups={orderedSignups}
+                        leaveBySignupId={leaveBySignupId}
+                        isLoading={isSignupsLoading}
+                        error={signupsError}
+                        onRefresh={() => refreshAll()}
+                        onOrderChanged={(orderedIds) => setMemberOrder(orderedIds)}
+                        onCurrentUserUpdated={handleCurrentUserUpdated}
+                        onStartChat={(member) => {
+                          setSelectedChatPartnerId(member.id);
+                          setActiveTab('messages');
+                          void loadMessageInbox();
+                          requestAnimationFrame(() => {
+                            tabContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          });
+                        }}
                         onNotify={showToast}
                       />
-                    )}
-
-                    <JobSummaryCard signups={orderedSignups} isLoading={isSignupsLoading} />
-
-                    <SignupList
-                      currentUser={session.user}
-                      sessionToken={session.token}
-                      signups={orderedSignups}
-                      leaveBySignupId={leaveBySignupId}
-                      isLoading={isSignupsLoading}
-                      error={signupsError}
-                      onRefresh={() => refreshAll()}
-                      onOrderChanged={(orderedIds) => setMemberOrder(orderedIds)}
-                      onCurrentUserUpdated={handleCurrentUserUpdated}
-                      onNotify={showToast}
-                    />
-                  </div>
+                    </div>
                 ) : activeTab === 'roster' ? (
                   <TeamRosterTab
                     isAdmin={isAdmin}
@@ -633,7 +814,7 @@ export default function App() {
                     }
                     onNotify={showToast}
                   />
-                ) : (
+                ) : activeTab === 'party' ? (
                   <PartyTetapTab
                     isAdmin={isAdmin}
                     signups={orderedSignups}
@@ -648,9 +829,26 @@ export default function App() {
                     }
                     onNotify={showToast}
                   />
+                ) : (
+                  <MessagesTab
+                    currentUser={session.user}
+                    sessionToken={session.token}
+                    signups={orderedSignups}
+                    inbox={messageInbox}
+                    isInboxLoading={isInboxLoading}
+                    inboxError={inboxError}
+                    selectedPartnerId={selectedChatPartnerId}
+                    realtimeSignal={realtimeMessageSignal}
+                    onSelectPartner={setSelectedChatPartnerId}
+                    onRefreshInbox={() => loadMessageInbox()}
+                    onInboxMarkedRead={handleInboxMarkedRead}
+                    onInboxUpdatedFromSend={handleInboxUpdatedFromSend}
+                    onNotify={showToast}
+                  />
                 )}
-              </motion.div>
-            </AnimatePresence>
+                </motion.div>
+              </AnimatePresence>
+            </div>
           )}
         </main>
 

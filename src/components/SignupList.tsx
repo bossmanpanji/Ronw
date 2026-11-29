@@ -5,6 +5,7 @@ import {
   Download,
   GripVertical,
   Loader2,
+  MessageSquare,
   Pencil,
   RefreshCw,
   Search,
@@ -38,6 +39,7 @@ interface SignupListProps {
   onRefresh: () => Promise<void> | void;
   onOrderChanged?: (orderedIds: string[]) => void;
   onCurrentUserUpdated: (nextUser: AuthUser) => void;
+  onStartChat?: (member: GuildLeagueSignup) => void;
   onNotify?: (toast: Omit<ToastData, 'id'>) => void;
 }
 
@@ -51,6 +53,7 @@ export function SignupList({
   onRefresh,
   onOrderChanged,
   onCurrentUserUpdated,
+  onStartChat,
   onNotify,
 }: SignupListProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -415,8 +418,19 @@ export function SignupList({
                     </div>
                   </div>
 
-                  {(canEdit || canDelete) && (
+                  {(!isSelf && onStartChat) || canEdit || canDelete ? (
                     <div className="flex items-center gap-1 shrink-0">
+                      {!isSelf && onStartChat && (
+                        <button
+                          type="button"
+                          onClick={() => onStartChat(member)}
+                          aria-label={`Kirim pesan ke ${member.nickname}`}
+                          title={`Kirim pesan ke ${member.nickname}`}
+                          className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-indigo-50 active:scale-[0.97] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                        >
+                          <MessageSquare aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      )}
                       {canEdit && (
                         <button
                           type="button"
@@ -446,7 +460,7 @@ export function SignupList({
                         </button>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </li>
               );
             })}

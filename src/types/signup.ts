@@ -69,3 +69,22 @@ export interface GuildAnnouncement {
   updated_at: string;
   updated_by?: string;
 }
+
+export interface GuildPlayerMessage {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  body: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface GuildInboxSummary {
+  partner_id: string;
+  last_message_id: string;
+  last_sender_id: string;
+  last_body: string;
+  last_created_at: string;
+  unread_count: number;
+}
+
