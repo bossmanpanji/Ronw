@@ -76,14 +76,34 @@ function truncateText(
   return low > 0 ? `${text.slice(0, low)}${ellipsis}` : ellipsis;
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Gagal memuat gambar logo'));
-    img.src = src;
-  });
+async function loadImageElement(src: string): Promise<HTMLImageElement> {
+  const loadDirect = (imageSrc: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Gagal memuat gambar logo'));
+      img.src = imageSrc;
+    });
+
+  try {
+    return await loadDirect(src);
+  } catch (err) {
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      const response = await fetch(src, { mode: 'cors', cache: 'reload' });
+      if (!response.ok) {
+        throw err;
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        return await loadDirect(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+    throw err;
+  }
 }
 
 function slugifyFilename(value: string): string {

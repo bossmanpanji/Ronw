@@ -57,6 +57,7 @@ import {
   MAX_UPCOMING_EVENT_CARDS,
   type ActiveGuildEventState,
 } from './utils/guildEvents';
+import { isSafeDisplayImageUrl } from './utils/image';
 import { sortBySavedOrder } from './utils/order';
 
 type ActiveTab = 'signup' | 'roster' | 'party';
@@ -86,7 +87,7 @@ export default function App() {
   const [guildLogoUrl, setGuildLogoUrl] = useState<string | null>(() => {
     try {
       const saved = window.localStorage.getItem('javaglitch-guild-logo-v1');
-      return saved && saved.startsWith('data:image/') ? saved : null;
+      return isSafeDisplayImageUrl(saved) ? saved : null;
     } catch {
       return null;
     }
@@ -401,7 +402,7 @@ export default function App() {
     let cancelled = false;
     try {
       const cached = window.localStorage.getItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`);
-      setUserAvatarUrl(cached && cached.startsWith('data:image/') ? cached : null);
+      setUserAvatarUrl(isSafeDisplayImageUrl(cached) ? cached : null);
     } catch {
       setUserAvatarUrl(null);
     }

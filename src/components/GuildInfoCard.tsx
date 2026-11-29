@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { saveGuildLogo } from '../lib/supabase';
-import { rasterizeImageFile, validateImageUploadFile } from '../utils/image';
+import { rasterizeImageForUpload, validateImageUploadFile } from '../utils/image';
 import type { ToastData } from './Toast';
 
 const LOGO_STORAGE_KEY = 'javaglitch-guild-logo-v1';
@@ -70,18 +70,18 @@ export function GuildInfoCard({
 
     setIsUploading(true);
     try {
-      const processedDataUrl = await rasterizeImageFile(file);
-      await saveGuildLogo(processedDataUrl);
+      const processedImage = await rasterizeImageForUpload(file);
+      const nextLogoUrl = await saveGuildLogo(processedImage);
       try {
-        window.localStorage.setItem(LOGO_STORAGE_KEY, processedDataUrl);
+        window.localStorage.setItem(LOGO_STORAGE_KEY, nextLogoUrl);
       } catch {
         // Ignore local cache quota issues
       }
-      onLogoSaved(processedDataUrl);
+      onLogoSaved(nextLogoUrl);
       onNotify({
         type: 'success',
         title: 'Logo guild diperbarui',
-        message: 'Logo berhasil disimpan ke database untuk semua anggota.',
+        message: 'Logo berhasil disimpan ke Supabase Storage untuk semua anggota.',
       });
     } catch (error) {
       const message =
@@ -128,6 +128,7 @@ export function GuildInfoCard({
                 <img
                   src={logoUrl}
                   alt="Logo Guild JAVAGLITCH"
+                  crossOrigin={logoUrl.startsWith('http') ? 'anonymous' : undefined}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -150,6 +151,7 @@ export function GuildInfoCard({
                 <img
                   src={logoUrl}
                   alt="Logo Guild JAVAGLITCH"
+                  crossOrigin={logoUrl.startsWith('http') ? 'anonymous' : undefined}
                   className="w-full h-full object-cover"
                 />
               ) : (

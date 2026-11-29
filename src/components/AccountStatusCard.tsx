@@ -17,7 +17,7 @@ import {
 } from '../constants/teams';
 import { deleteUserAvatar, saveUserAvatar } from '../lib/supabase';
 import type { AuthUser } from '../types/signup';
-import { rasterizeImageFile, validateImageUploadFile } from '../utils/image';
+import { rasterizeImageForUpload, validateImageUploadFile } from '../utils/image';
 import type { ToastData } from './Toast';
 
 export const USER_AVATAR_STORAGE_PREFIX = 'javaglitch-user-avatar-v1:';
@@ -80,21 +80,21 @@ export function AccountStatusCard({
 
     setIsUpdatingAvatar(true);
     try {
-      const processedDataUrl = await rasterizeImageFile(file);
-      await saveUserAvatar(user.id, processedDataUrl);
+      const processedImage = await rasterizeImageForUpload(file);
+      const nextAvatarUrl = await saveUserAvatar(user.id, processedImage);
       try {
         window.localStorage.setItem(
           `${USER_AVATAR_STORAGE_PREFIX}${user.id}`,
-          processedDataUrl,
+          nextAvatarUrl,
         );
       } catch {
         // Ignore local cache quota issues
       }
-      onAvatarSaved(processedDataUrl);
+      onAvatarSaved(nextAvatarUrl);
       onNotify({
         type: 'success',
         title: 'Logo akun diperbarui',
-        message: 'Logo akun kamu berhasil disimpan.',
+        message: 'Logo akun kamu berhasil disimpan ke Supabase Storage.',
       });
     } catch (error) {
       const message =

@@ -359,6 +359,8 @@ export function SignupList({
                         <img
                           src={memberAvatarUrl}
                           alt={`Logo ${member.nickname}`}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       ) : (

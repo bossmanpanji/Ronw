@@ -16,6 +16,7 @@ import type {
   GuildLineupPartySlot,
   MemberRole,
 } from '../types/signup';
+import { isSafeDisplayImageUrl, type ProcessedUploadImage } from '../utils/image';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
 const supabaseAnonKey =
@@ -24,6 +25,7 @@ const supabaseAnonKey =
 const FIXED_PARTIES_TABLE = 'guild_league_fixed_parties';
 const FIXED_PARTY_SLOTS_TABLE = 'guild_league_fixed_party_slots';
 const SETTINGS_TABLE = 'guild_league_settings';
+const MEDIA_BUCKET = 'guild-media';
 const GUILD_LOGO_SETTING_KEY = 'guild_logo';
 const PUBLISH_MESSAGE_ID_KEY = 'publish_message_id';
 const PUBLISH_MESSAGE_EN_KEY = 'publish_message_en';
@@ -375,6 +377,12 @@ export async function deleteMemberAccount(token: string, targetId: string): Prom
     throw new Error(
       toFriendlyErrorMessage(error, 'Gagal menghapus data anggota. Silakan coba lagi.'),
     );
+  }
+
+  try {
+    await deleteUserAvatar(targetId);
+  } catch {
+    // Best-effort cleanup of avatar storage/setting for deleted member
   }
 }
 
@@ -876,6 +884,93 @@ function isMissingTableError(error: unknown): boolean {
   );
 }
 
+function sanitizeStorageSegment(value: string): string {
+  return value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function extractStoragePathFromPublicUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
+    const markerIdx = parsed.pathname.indexOf(marker);
+    if (markerIdx === -1) return null;
+    const rawPath = decodeURIComponent(parsed.pathname.slice(markerIdx + marker.length));
+    const segments = rawPath.split('/').filter(Boolean);
+    if (segments.length === 0 || segments.some((seg) => seg === '.' || seg === '..')) {
+      return null;
+    }
+    return segments.join('/');
+  } catch {
+    return null;
+  }
+}
+
+function toFriendlyStorageErrorMessage(error: unknown, fallback: string): string {
+  const missingMsg = getMissingConfigMessage();
+  if (missingMsg) return missingMsg;
+
+  if (error && typeof error === 'object') {
+    const raw = 'message' in error ? String((error as { message: unknown }).message).toLowerCase() : '';
+    const statusCode =
+      'statusCode' in error
+        ? String((error as { statusCode: unknown }).statusCode)
+        : 'status' in error
+          ? String((error as { status: unknown }).status)
+          : '';
+
+    if (raw.includes('bucket not found') || statusCode === '404') {
+      return `Bucket Supabase Storage "${MEDIA_BUCKET}" belum dibuat. Buat bucket public bernama "${MEDIA_BUCKET}" dan aktifkan policy-nya di Supabase.`;
+    }
+    if (
+      statusCode === '403' ||
+      statusCode === '401' ||
+      raw.includes('row-level security') ||
+      raw.includes('permission') ||
+      raw.includes('unauthorized') ||
+      raw.includes('policy')
+    ) {
+      return `Akses unggah ke Supabase Storage "${MEDIA_BUCKET}" ditolak. Pastikan policy Storage untuk bucket "${MEDIA_BUCKET}" sudah diaktifkan di Supabase.`;
+    }
+    if (statusCode === '413' || raw.includes('payload too large') || raw.includes('maximum allowed size')) {
+      return 'Ukuran gambar melebihi batas unggahan Supabase Storage.';
+    }
+  }
+
+  return toFriendlyErrorMessage(error, fallback);
+}
+
+async function getSettingRawValue(
+  client: SupabaseClient,
+  settingKey: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await client
+      .from(SETTINGS_TABLE)
+      .select('setting_value')
+      .eq('setting_key', settingKey)
+      .maybeSingle();
+    if (error || !data) return null;
+    const value = (data as { setting_value?: unknown }).setting_value;
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function removeStorageObjectByUrl(
+  client: SupabaseClient,
+  imageUrl: string | null | undefined,
+): Promise<void> {
+  if (!imageUrl) return;
+  const objectPath = extractStoragePathFromPublicUrl(imageUrl);
+  if (!objectPath) return;
+  try {
+    await client.storage.from(MEDIA_BUCKET).remove([objectPath]);
+  } catch {
+    // Ignore cleanup errors for stale/missing storage objects
+  }
+}
+
 export async function fetchGuildLogo(): Promise<string | null> {
   const client = getSupabaseClient();
   if (!client) {
@@ -898,32 +993,62 @@ export async function fetchGuildLogo(): Promise<string | null> {
   }
 
   const value = (data as { setting_value?: unknown } | null)?.setting_value;
-  if (typeof value === 'string' && value.startsWith('data:image/')) {
+  if (isSafeDisplayImageUrl(value)) {
     return value;
   }
   return null;
 }
 
-export async function saveGuildLogo(dataUrl: string): Promise<void> {
+export async function saveGuildLogo(image: ProcessedUploadImage): Promise<string> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { error } = await client.from(SETTINGS_TABLE).upsert(
+  const previousUrl = await getSettingRawValue(client, GUILD_LOGO_SETTING_KEY);
+  const objectPath = `guild/logo-${Date.now()}.${image.extension}`;
+
+  const { error: uploadError } = await client.storage
+    .from(MEDIA_BUCKET)
+    .upload(objectPath, image.blob, {
+      contentType: image.contentType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(
+      toFriendlyStorageErrorMessage(
+        uploadError,
+        'Gagal mengunggah logo guild ke Supabase Storage. Silakan coba lagi.',
+      ),
+    );
+  }
+
+  const { data: publicUrlData } = client.storage.from(MEDIA_BUCKET).getPublicUrl(objectPath);
+  const publicUrl = publicUrlData.publicUrl;
+
+  const { error: dbError } = await client.from(SETTINGS_TABLE).upsert(
     {
       setting_key: GUILD_LOGO_SETTING_KEY,
-      setting_value: dataUrl,
+      setting_value: publicUrl,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'setting_key' },
   );
 
-  if (error) {
+  if (dbError) {
+    await removeStorageObjectByUrl(client, publicUrl);
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal menyimpan logo guild ke database. Silakan coba lagi.'),
+      toFriendlyErrorMessage(dbError, 'Gagal menyimpan URL logo guild ke database. Silakan coba lagi.'),
     );
   }
+
+  if (previousUrl && previousUrl !== publicUrl) {
+    await removeStorageObjectByUrl(client, previousUrl);
+  }
+
+  return publicUrl;
 }
 
 export async function fetchAllUserAvatars(): Promise<Record<string, string>> {
@@ -948,8 +1073,9 @@ export async function fetchAllUserAvatars(): Promise<Record<string, string>> {
 
   const avatars: Record<string, string> = {};
   for (const row of (data ?? []) as { setting_key?: unknown; setting_value?: unknown }[]) {
-    if (typeof row.setting_key !== 'string' || typeof row.setting_value !== 'string') continue;
-    if (!row.setting_value.startsWith('data:image/')) continue;
+    if (typeof row.setting_key !== 'string' || !isSafeDisplayImageUrl(row.setting_value)) {
+      continue;
+    }
     const userId = row.setting_key.slice(USER_AVATAR_PREFIX.length);
     if (userId) {
       avatars[userId] = row.setting_value;
@@ -980,32 +1106,71 @@ export async function fetchUserAvatar(userId: string): Promise<string | null> {
   }
 
   const value = (data as { setting_value?: unknown } | null)?.setting_value;
-  if (typeof value === 'string' && value.startsWith('data:image/')) {
+  if (isSafeDisplayImageUrl(value)) {
     return value;
   }
   return null;
 }
 
-export async function saveUserAvatar(userId: string, dataUrl: string): Promise<void> {
+export async function saveUserAvatar(
+  userId: string,
+  image: ProcessedUploadImage,
+): Promise<string> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { error } = await client.from(SETTINGS_TABLE).upsert(
+  const safeUserId = sanitizeStorageSegment(userId);
+  if (!safeUserId) {
+    throw new Error('ID anggota tidak valid untuk unggah foto.');
+  }
+
+  const settingKey = `${USER_AVATAR_PREFIX}${userId}`;
+  const previousUrl = await getSettingRawValue(client, settingKey);
+  const objectPath = `avatars/${safeUserId}/${Date.now()}.${image.extension}`;
+
+  const { error: uploadError } = await client.storage
+    .from(MEDIA_BUCKET)
+    .upload(objectPath, image.blob, {
+      contentType: image.contentType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(
+      toFriendlyStorageErrorMessage(
+        uploadError,
+        'Gagal mengunggah foto profil ke Supabase Storage. Silakan coba lagi.',
+      ),
+    );
+  }
+
+  const { data: publicUrlData } = client.storage.from(MEDIA_BUCKET).getPublicUrl(objectPath);
+  const publicUrl = publicUrlData.publicUrl;
+
+  const { error: dbError } = await client.from(SETTINGS_TABLE).upsert(
     {
-      setting_key: `${USER_AVATAR_PREFIX}${userId}`,
-      setting_value: dataUrl,
+      setting_key: settingKey,
+      setting_value: publicUrl,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'setting_key' },
   );
 
-  if (error) {
+  if (dbError) {
+    await removeStorageObjectByUrl(client, publicUrl);
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal menyimpan logo akun ke database. Silakan coba lagi.'),
+      toFriendlyErrorMessage(dbError, 'Gagal menyimpan URL logo akun ke database. Silakan coba lagi.'),
     );
   }
+
+  if (previousUrl && previousUrl !== publicUrl) {
+    await removeStorageObjectByUrl(client, previousUrl);
+  }
+
+  return publicUrl;
 }
 
 export async function deleteUserAvatar(userId: string): Promise<void> {
@@ -1014,16 +1179,18 @@ export async function deleteUserAvatar(userId: string): Promise<void> {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { error } = await client
-    .from(SETTINGS_TABLE)
-    .delete()
-    .eq('setting_key', `${USER_AVATAR_PREFIX}${userId}`);
+  const settingKey = `${USER_AVATAR_PREFIX}${userId}`;
+  const previousUrl = await getSettingRawValue(client, settingKey);
+
+  const { error } = await client.from(SETTINGS_TABLE).delete().eq('setting_key', settingKey);
 
   if (error) {
     throw new Error(
       toFriendlyErrorMessage(error, 'Gagal menghapus logo akun. Silakan coba lagi.'),
     );
   }
+
+  await removeStorageObjectByUrl(client, previousUrl);
 }
 
 export interface PublishLineupMessages {
