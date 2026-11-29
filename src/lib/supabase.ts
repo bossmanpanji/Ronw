@@ -1,14 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { makeSlotKey, type DivisionId } from '../constants/teams';
+import type { LineupCategoryId } from '../constants/teams';
 import type {
   AuthSession,
   AuthUser,
   GuildEventLeave,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
-  GuildLeagueRosterTitle,
   GuildLeagueSignup,
-  GuildLeagueTeamSlot,
+  GuildLineupParty,
+  GuildLineupPartySlot,
   MemberRole,
 } from '../types/signup';
 
@@ -16,16 +16,16 @@ const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.t
 const supabaseAnonKey =
   (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
 
-const TABLE_NAME = 'guild_league_signups';
-const TEAM_SLOTS_TABLE = 'guild_league_team_slots';
 const FIXED_PARTIES_TABLE = 'guild_league_fixed_parties';
 const FIXED_PARTY_SLOTS_TABLE = 'guild_league_fixed_party_slots';
-const ROSTER_TITLES_TABLE = 'guild_league_roster_titles';
 const SETTINGS_TABLE = 'guild_league_settings';
 const GUILD_LOGO_SETTING_KEY = 'guild_logo';
 const PUBLISH_MESSAGE_ID_KEY = 'publish_message_id';
 const PUBLISH_MESSAGE_EN_KEY = 'publish_message_en';
 const LEAVE_SETTING_PREFIX = 'leave:';
+const LINEUP_PARTY_PREFIX = 'lineup_party:';
+const LINEUP_SLOT_PREFIX = 'lineup_slot:';
+const USER_AVATAR_PREFIX = 'user_avatar:';
 
 let clientInstance: SupabaseClient | null = null;
 
@@ -122,17 +122,11 @@ function toFriendlyErrorMessage(error: unknown, fallback: string): string {
       raw.includes('schema cache') ||
       (raw.includes('relation') && raw.includes('does not exist'))
     ) {
-      if (raw.includes(TEAM_SLOTS_TABLE)) {
-        return 'Tabel guild_league_team_slots belum dibuat. Jalankan skrip SQL tabel team di Supabase SQL Editor terlebih dahulu.';
-      }
       if (raw.includes(FIXED_PARTIES_TABLE) || raw.includes(FIXED_PARTY_SLOTS_TABLE)) {
         return 'Tabel Party Tetap belum dibuat di Supabase. Jalankan skrip SQL Party Tetap di Supabase SQL Editor terlebih dahulu.';
       }
-      if (raw.includes(ROSTER_TITLES_TABLE)) {
-        return 'Tabel judul team belum dibuat di Supabase. Jalankan skrip SQL judul team di Supabase SQL Editor terlebih dahulu.';
-      }
       if (raw.includes(SETTINGS_TABLE)) {
-        return 'Tabel logo guild belum dibuat di Supabase. Jalankan skrip SQL logo guild di Supabase SQL Editor terlebih dahulu.';
+        return 'Tabel pengaturan guild belum dibuat di Supabase. Jalankan skrip SQL pengaturan guild di Supabase SQL Editor terlebih dahulu.';
       }
       return 'Tabel guild_league_signups belum ditemukan. Jalankan skrip SQL di Supabase SQL Editor terlebih dahulu.';
     }
@@ -375,30 +369,242 @@ export async function deleteMemberAccount(token: string, targetId: string): Prom
   }
 }
 
-export async function fetchGuildLeagueTeamSlots(): Promise<GuildLeagueTeamSlot[]> {
+function generatePartyId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function isLineupCategoryId(value: unknown): value is LineupCategoryId {
+  return value === 'guild-league' || value === 'siege' || value === 'polarity';
+}
+
+export async function fetchGuildLineupParties(): Promise<GuildLineupParty[]> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
   const { data, error } = await client
-    .from(TEAM_SLOTS_TABLE)
-    .select('slot_key, division, team_number, slot_number, signup_id, updated_at')
-    .order('team_number', { ascending: true })
-    .order('slot_number', { ascending: true });
+    .from(SETTINGS_TABLE)
+    .select('setting_key, setting_value, updated_at')
+    .like('setting_key', `${LINEUP_PARTY_PREFIX}%`);
 
   if (error) {
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal memuat Lineup. Silakan coba muat ulang.'),
+      toFriendlyErrorMessage(error, 'Gagal memuat daftar party raid lineup. Silakan coba muat ulang.'),
     );
   }
 
-  return (data ?? []) as GuildLeagueTeamSlot[];
+  const parties: GuildLineupParty[] = [];
+  for (const row of (data ?? []) as {
+    setting_key?: unknown;
+    setting_value?: unknown;
+    updated_at?: unknown;
+  }[]) {
+    if (typeof row.setting_key !== 'string' || typeof row.setting_value !== 'string') continue;
+    try {
+      const parsed = JSON.parse(row.setting_value) as {
+        id?: unknown;
+        category?: unknown;
+        name?: unknown;
+        created_at?: unknown;
+      };
+      const id =
+        typeof parsed.id === 'string' && parsed.id
+          ? parsed.id
+          : row.setting_key.slice(LINEUP_PARTY_PREFIX.length);
+      const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+      if (!id || !name || !isLineupCategoryId(parsed.category)) continue;
+
+      parties.push({
+        id,
+        category: parsed.category,
+        name,
+        created_at:
+          typeof parsed.created_at === 'string'
+            ? parsed.created_at
+            : typeof row.updated_at === 'string'
+              ? row.updated_at
+              : new Date().toISOString(),
+      });
+    } catch {
+      // Ignore malformed lineup party rows
+    }
+  }
+
+  parties.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return parties;
 }
 
-export async function upsertGuildLeagueTeamSlot(params: {
-  division: DivisionId;
-  teamNumber: number;
+export async function createGuildLineupParty(
+  category: LineupCategoryId,
+  name: string,
+): Promise<GuildLineupParty> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const id = generatePartyId();
+  const now = new Date().toISOString();
+  const cleanName = name.trim();
+  const party: GuildLineupParty = {
+    id,
+    category,
+    name: cleanName,
+    created_at: now,
+  };
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: `${LINEUP_PARTY_PREFIX}${id}`,
+      setting_value: JSON.stringify(party),
+      updated_at: now,
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menambahkan party raid baru. Silakan coba lagi.'),
+    );
+  }
+
+  return party;
+}
+
+export async function renameGuildLineupParty(
+  party: GuildLineupParty,
+  name: string,
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const cleanName = name.trim();
+  const now = new Date().toISOString();
+  const updatedParty: GuildLineupParty = {
+    id: party.id,
+    category: party.category,
+    name: cleanName,
+    created_at: party.created_at,
+  };
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: `${LINEUP_PARTY_PREFIX}${party.id}`,
+      setting_value: JSON.stringify(updatedParty),
+      updated_at: now,
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal mengubah nama party raid. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function deleteGuildLineupParty(partyId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error: slotsError } = await client
+    .from(SETTINGS_TABLE)
+    .delete()
+    .like('setting_key', `${LINEUP_SLOT_PREFIX}${partyId}:%`);
+
+  if (slotsError) {
+    throw new Error(
+      toFriendlyErrorMessage(slotsError, 'Gagal menghapus slot party raid. Silakan coba lagi.'),
+    );
+  }
+
+  const { error } = await client
+    .from(SETTINGS_TABLE)
+    .delete()
+    .eq('setting_key', `${LINEUP_PARTY_PREFIX}${partyId}`);
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menghapus party raid. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function fetchGuildLineupPartySlots(): Promise<GuildLineupPartySlot[]> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_key, setting_value, updated_at')
+    .like('setting_key', `${LINEUP_SLOT_PREFIX}%`);
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat susunan anggota lineup. Silakan coba muat ulang.'),
+    );
+  }
+
+  const slots: GuildLineupPartySlot[] = [];
+  for (const row of (data ?? []) as {
+    setting_key?: unknown;
+    setting_value?: unknown;
+    updated_at?: unknown;
+  }[]) {
+    if (typeof row.setting_key !== 'string' || typeof row.setting_value !== 'string') continue;
+    try {
+      const parsed = JSON.parse(row.setting_value) as {
+        slot_key?: unknown;
+        party_id?: unknown;
+        slot_number?: unknown;
+        signup_id?: unknown;
+        updated_at?: unknown;
+      };
+      const slotKey =
+        typeof parsed.slot_key === 'string' && parsed.slot_key
+          ? parsed.slot_key
+          : row.setting_key.slice(LINEUP_SLOT_PREFIX.length);
+      if (
+        typeof parsed.party_id !== 'string' ||
+        typeof parsed.slot_number !== 'number' ||
+        typeof parsed.signup_id !== 'string'
+      ) {
+        continue;
+      }
+
+      slots.push({
+        slot_key: slotKey,
+        party_id: parsed.party_id,
+        slot_number: parsed.slot_number,
+        signup_id: parsed.signup_id,
+        updated_at:
+          typeof parsed.updated_at === 'string'
+            ? parsed.updated_at
+            : typeof row.updated_at === 'string'
+              ? row.updated_at
+              : new Date().toISOString(),
+      });
+    } catch {
+      // Ignore malformed lineup slot rows
+    }
+  }
+
+  slots.sort((a, b) => a.slot_number - b.slot_number);
+  return slots;
+}
+
+export async function upsertGuildLineupPartySlot(params: {
+  partyId: string;
   slotNumber: number;
   signupId: string;
 }): Promise<void> {
@@ -407,38 +613,46 @@ export async function upsertGuildLeagueTeamSlot(params: {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const slotKey = makeSlotKey(params.division, params.teamNumber, params.slotNumber);
+  const slotKey = `${params.partyId}:${params.slotNumber}`;
+  const now = new Date().toISOString();
+  const payload: GuildLineupPartySlot = {
+    slot_key: slotKey,
+    party_id: params.partyId,
+    slot_number: params.slotNumber,
+    signup_id: params.signupId,
+    updated_at: now,
+  };
 
-  const { error } = await client.from(TEAM_SLOTS_TABLE).upsert(
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
     {
-      slot_key: slotKey,
-      division: params.division,
-      team_number: params.teamNumber,
-      slot_number: params.slotNumber,
-      signup_id: params.signupId,
-      updated_at: new Date().toISOString(),
+      setting_key: `${LINEUP_SLOT_PREFIX}${slotKey}`,
+      setting_value: JSON.stringify(payload),
+      updated_at: now,
     },
-    { onConflict: 'slot_key' },
+    { onConflict: 'setting_key' },
   );
 
   if (error) {
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal menyimpan anggota ke slot team. Silakan coba lagi.'),
+      toFriendlyErrorMessage(error, 'Gagal menyimpan anggota ke party raid. Silakan coba lagi.'),
     );
   }
 }
 
-export async function clearGuildLeagueTeamSlot(slotKey: string): Promise<void> {
+export async function clearGuildLineupPartySlot(slotKey: string): Promise<void> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
   }
 
-  const { error } = await client.from(TEAM_SLOTS_TABLE).delete().eq('slot_key', slotKey);
+  const { error } = await client
+    .from(SETTINGS_TABLE)
+    .delete()
+    .eq('setting_key', `${LINEUP_SLOT_PREFIX}${slotKey}`);
 
   if (error) {
     throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal mengosongkan slot team. Silakan coba lagi.'),
+      toFriendlyErrorMessage(error, 'Gagal mengosongkan slot party raid. Silakan coba lagi.'),
     );
   }
 }
@@ -613,72 +827,6 @@ function isMissingTableError(error: unknown): boolean {
   );
 }
 
-export async function fetchGuildLeagueRosterTitles(): Promise<GuildLeagueRosterTitle[]> {
-  const client = getSupabaseClient();
-  if (!client) {
-    return [];
-  }
-
-  const { data, error } = await client
-    .from(ROSTER_TITLES_TABLE)
-    .select('title_key, title, updated_at');
-
-  if (error) {
-    if (isMissingTableError(error)) {
-      return [];
-    }
-    throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal memuat judul team. Silakan coba muat ulang.'),
-    );
-  }
-
-  return (data ?? []) as GuildLeagueRosterTitle[];
-}
-
-export async function upsertGuildLeagueRosterTitle(
-  titleKey: string,
-  title: string,
-): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) {
-    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
-  }
-
-  const cleanTitle = title.trim();
-  const { error } = await client.from(ROSTER_TITLES_TABLE).upsert(
-    {
-      title_key: titleKey,
-      title: cleanTitle,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'title_key' },
-  );
-
-  if (error) {
-    throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal menyimpan judul team. Silakan coba lagi.'),
-    );
-  }
-}
-
-export async function deleteGuildLeagueRosterTitle(titleKey: string): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) {
-    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
-  }
-
-  const { error } = await client
-    .from(ROSTER_TITLES_TABLE)
-    .delete()
-    .eq('title_key', titleKey);
-
-  if (error) {
-    throw new Error(
-      toFriendlyErrorMessage(error, 'Gagal mereset judul team. Silakan coba lagi.'),
-    );
-  }
-}
-
 export async function fetchGuildLogo(): Promise<string | null> {
   const client = getSupabaseClient();
   if (!client) {
@@ -725,6 +873,106 @@ export async function saveGuildLogo(dataUrl: string): Promise<void> {
   if (error) {
     throw new Error(
       toFriendlyErrorMessage(error, 'Gagal menyimpan logo guild ke database. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function fetchAllUserAvatars(): Promise<Record<string, string>> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {};
+  }
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_key, setting_value')
+    .like('setting_key', `${USER_AVATAR_PREFIX}%`);
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return {};
+    }
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat logo anggota. Silakan coba muat ulang.'),
+    );
+  }
+
+  const avatars: Record<string, string> = {};
+  for (const row of (data ?? []) as { setting_key?: unknown; setting_value?: unknown }[]) {
+    if (typeof row.setting_key !== 'string' || typeof row.setting_value !== 'string') continue;
+    if (!row.setting_value.startsWith('data:image/')) continue;
+    const userId = row.setting_key.slice(USER_AVATAR_PREFIX.length);
+    if (userId) {
+      avatars[userId] = row.setting_value;
+    }
+  }
+  return avatars;
+}
+
+export async function fetchUserAvatar(userId: string): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client || !userId) {
+    return null;
+  }
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_value')
+    .eq('setting_key', `${USER_AVATAR_PREFIX}${userId}`)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return null;
+    }
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal memuat logo akun. Silakan coba muat ulang.'),
+    );
+  }
+
+  const value = (data as { setting_value?: unknown } | null)?.setting_value;
+  if (typeof value === 'string' && value.startsWith('data:image/')) {
+    return value;
+  }
+  return null;
+}
+
+export async function saveUserAvatar(userId: string, dataUrl: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: `${USER_AVATAR_PREFIX}${userId}`,
+      setting_value: dataUrl,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menyimpan logo akun ke database. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function deleteUserAvatar(userId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client
+    .from(SETTINGS_TABLE)
+    .delete()
+    .eq('setting_key', `${USER_AVATAR_PREFIX}${userId}`);
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menghapus logo akun. Silakan coba lagi.'),
     );
   }
 }

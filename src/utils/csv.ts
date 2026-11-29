@@ -1,18 +1,10 @@
-import {
-  DIVISIONS,
-  getCategoryLabel,
-  makeDivisionTitleKey,
-  makeSlotKey,
-  makeTeamTitleKey,
-  SLOTS_PER_TEAM,
-  TEAMS_PER_DIVISION,
-} from '../constants/teams';
+import { getCategoryLabel, LINEUP_CATEGORIES, SLOTS_PER_TEAM } from '../constants/teams';
 import type {
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
-  GuildLeagueRosterTitle,
   GuildLeagueSignup,
-  GuildLeagueTeamSlot,
+  GuildLineupParty,
+  GuildLineupPartySlot,
 } from '../types/signup';
 
 function escapeCsvCell(rawValue: string | number): string {
@@ -78,45 +70,32 @@ export function downloadSignupsCsv(signups: GuildLeagueSignup[]): void {
 }
 
 export function downloadTeamRosterCsv(
+  parties: GuildLineupParty[],
+  partySlots: GuildLineupPartySlot[],
   signups: GuildLeagueSignup[],
-  teamSlots: GuildLeagueTeamSlot[],
-  rosterTitles: GuildLeagueRosterTitle[] = [],
 ): void {
   const signupMap = new Map<string, GuildLeagueSignup>();
   for (const member of signups) {
     signupMap.set(member.id, member);
   }
 
-  const slotMap = new Map<string, GuildLeagueTeamSlot>();
-  for (const slot of teamSlots) {
+  const slotMap = new Map<string, GuildLineupPartySlot>();
+  for (const slot of partySlots) {
     slotMap.set(slot.slot_key, slot);
   }
 
-  const titleMap = new Map<string, string>();
-  for (const item of rosterTitles) {
-    titleMap.set(item.title_key, item.title);
-  }
-
-  const headers = ['Kategori', 'Divisi', 'Team', 'Slot', 'Nick In Game', 'Job'];
+  const headers = ['Kategori', 'Nama Party Raid', 'Slot', 'Nick In Game', 'Job'];
   const rows: (string | number)[][] = [];
 
-  for (const division of DIVISIONS) {
-    const categoryLabel = getCategoryLabel(division.category);
-    const divisionLabel = titleMap.get(makeDivisionTitleKey(division.id)) ?? division.label;
-    for (let team = 1; team <= TEAMS_PER_DIVISION; team += 1) {
-      const teamLabel = titleMap.get(makeTeamTitleKey(division.id, team)) ?? `Team ${team}`;
+  for (const category of LINEUP_CATEGORIES) {
+    const categoryLabel = getCategoryLabel(category.id);
+    const categoryParties = parties.filter((p) => p.category === category.id);
+    for (const party of categoryParties) {
       for (let slotNum = 1; slotNum <= SLOTS_PER_TEAM; slotNum += 1) {
-        const slot = slotMap.get(makeSlotKey(division.id, team, slotNum));
+        const slot = slotMap.get(`${party.id}:${slotNum}`);
         const member = slot ? signupMap.get(slot.signup_id) : undefined;
         if (member) {
-          rows.push([
-            categoryLabel,
-            divisionLabel,
-            teamLabel,
-            slotNum,
-            member.nickname,
-            member.job,
-          ]);
+          rows.push([categoryLabel, party.name, slotNum, member.nickname, member.job]);
         }
       }
     }

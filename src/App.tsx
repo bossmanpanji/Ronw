@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Shield, User, UserPlus, Users } from 'lucide-react';
+import { Shield, UserPlus, Users } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import {
+  AccountStatusCard,
+  USER_AVATAR_STORAGE_PREFIX,
+  type UserLineupPosition,
+} from './components/AccountStatusCard';
 import { AuthScreen } from './components/AuthScreen';
+import { EditMemberModal } from './components/EditMemberModal';
 import { EventCountdown } from './components/EventCountdown';
 import { GuildInfoCard } from './components/GuildInfoCard';
 import { JobSummaryCard } from './components/JobSummaryCard';
@@ -11,16 +17,19 @@ import { RegistrationForm } from './components/RegistrationForm';
 import { SignupList } from './components/SignupList';
 import { TeamRosterTab } from './components/TeamRosterTab';
 import { Toast, type ToastData } from './components/Toast';
-import { getJobByName } from './constants/jobs';
+import { getCategoryLabel, LINEUP_CATEGORIES } from './constants/teams';
 import {
   cleanupExpiredGuildEventLeaves,
+  deleteGuildEventLeave,
+  fetchAllUserAvatars,
   fetchGuildEventLeaves,
   fetchGuildLeagueFixedParties,
   fetchGuildLeagueFixedPartySlots,
-  fetchGuildLeagueRosterTitles,
   fetchGuildLeagueSignups,
-  fetchGuildLeagueTeamSlots,
+  fetchGuildLineupParties,
+  fetchGuildLineupPartySlots,
   fetchGuildLogo,
+  fetchUserAvatar,
   logoutSession,
 } from './lib/supabase';
 import type {
@@ -29,9 +38,9 @@ import type {
   GuildEventLeave,
   GuildLeagueFixedParty,
   GuildLeagueFixedPartySlot,
-  GuildLeagueRosterTitle,
   GuildLeagueSignup,
-  GuildLeagueTeamSlot,
+  GuildLineupParty,
+  GuildLineupPartySlot,
 } from './types/signup';
 import { getActiveGuildEvent } from './utils/guildEvents';
 
@@ -46,16 +55,16 @@ export default function App() {
   const [isSignupsLoading, setIsSignupsLoading] = useState(false);
   const [signupsError, setSignupsError] = useState<string | null>(null);
 
-  const [teamSlots, setTeamSlots] = useState<GuildLeagueTeamSlot[]>([]);
-  const [isSlotsLoading, setIsSlotsLoading] = useState(true);
-  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [lineupParties, setLineupParties] = useState<GuildLineupParty[]>([]);
+  const [lineupPartySlots, setLineupPartySlots] = useState<GuildLineupPartySlot[]>([]);
+  const [isLineupLoading, setIsLineupLoading] = useState(true);
+  const [lineupError, setLineupError] = useState<string | null>(null);
 
   const [fixedParties, setFixedParties] = useState<GuildLeagueFixedParty[]>([]);
   const [fixedPartySlots, setFixedPartySlots] = useState<GuildLeagueFixedPartySlot[]>([]);
   const [isPartiesLoading, setIsPartiesLoading] = useState(true);
   const [partiesError, setPartiesError] = useState<string | null>(null);
 
-  const [rosterTitles, setRosterTitles] = useState<GuildLeagueRosterTitle[]>([]);
   const [guildLogoUrl, setGuildLogoUrl] = useState<string | null>(() => {
     try {
       const saved = window.localStorage.getItem('javaglitch-guild-logo-v1');
@@ -73,6 +82,10 @@ export default function App() {
 
   const [eventLeaves, setEventLeaves] = useState<GuildEventLeave[]>([]);
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [isCancellingLeave, setIsCancellingLeave] = useState(false);
+  const [isEditingSelf, setIsEditingSelf] = useState(false);
+  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
+  const [userAvatars, setUserAvatars] = useState<Record<string, string>>({});
 
   const isAdmin = session?.user.role === 'admin';
 
@@ -93,6 +106,8 @@ export default function App() {
     setSignups([]);
     setSignupsError(null);
     setIsLeaveModalOpen(false);
+    setIsEditingSelf(false);
+    setUserAvatarUrl(null);
     setActiveTab('signup');
     if (token) {
       void logoutSession(token);
@@ -145,20 +160,24 @@ export default function App() {
     [session?.token, showToast],
   );
 
-  const loadTeamSlots = useCallback(async () => {
-    setIsSlotsLoading(true);
-    setSlotsError(null);
+  const loadLineupParties = useCallback(async () => {
+    setIsLineupLoading(true);
+    setLineupError(null);
     try {
-      const data = await fetchGuildLeagueTeamSlots();
-      setTeamSlots(data);
+      const [partiesData, slotsData] = await Promise.all([
+        fetchGuildLineupParties(),
+        fetchGuildLineupPartySlots(),
+      ]);
+      setLineupParties(partiesData);
+      setLineupPartySlots(slotsData);
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
           : 'Gagal memuat Lineup. Silakan coba muat ulang.';
-      setSlotsError(message);
+      setLineupError(message);
     } finally {
-      setIsSlotsLoading(false);
+      setIsLineupLoading(false);
     }
   }, []);
 
@@ -180,15 +199,6 @@ export default function App() {
       setPartiesError(message);
     } finally {
       setIsPartiesLoading(false);
-    }
-  }, []);
-
-  const loadRosterTitles = useCallback(async () => {
-    try {
-      const data = await fetchGuildLeagueRosterTitles();
-      setRosterTitles(data);
-    } catch {
-      // Keep existing labels if custom titles fail to load silently
     }
   }, []);
 
@@ -218,6 +228,15 @@ export default function App() {
     }
   }, []);
 
+  const loadUserAvatars = useCallback(async () => {
+    try {
+      const avatars = await fetchAllUserAvatars();
+      setUserAvatars(avatars);
+    } catch {
+      // Keep existing avatar map silently if fetch fails
+    }
+  }, []);
+
   const handleEventKeyChange = useCallback(
     (nextEventKey: string) => {
       if (nextEventKey === currentEventKeyRef.current) return;
@@ -242,25 +261,142 @@ export default function App() {
   }, [eventLeaves, currentEventKey]);
 
   const activeEventInfo = useMemo(() => getActiveGuildEvent(), [currentEventKey]);
+  const currentUserLeave = session ? leaveBySignupId.get(session.user.id) : undefined;
+  const hasCurrentUserLeave = Boolean(currentUserLeave);
+
+  const userLineupPositions = useMemo<UserLineupPosition[]>(() => {
+    if (!session) return [];
+    const partyMap = new Map<string, GuildLineupParty>();
+    for (const party of lineupParties) {
+      partyMap.set(party.id, party);
+    }
+
+    const categoryOrder = new Map<string, number>();
+    LINEUP_CATEGORIES.forEach((cat, idx) => {
+      categoryOrder.set(cat.id, idx);
+    });
+
+    const positions: UserLineupPosition[] = [];
+    for (const slot of lineupPartySlots) {
+      if (slot.signup_id !== session.user.id) continue;
+      const party = partyMap.get(slot.party_id);
+      if (!party) continue;
+      positions.push({
+        slotKey: slot.slot_key,
+        category: party.category,
+        categoryLabel: getCategoryLabel(party.category),
+        partyName: party.name,
+        slotNumber: slot.slot_number,
+      });
+    }
+
+    positions.sort((a, b) => {
+      const catDiff = (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99);
+      if (catDiff !== 0) return catDiff;
+      const nameDiff = a.partyName.localeCompare(b.partyName);
+      if (nameDiff !== 0) return nameDiff;
+      return a.slotNumber - b.slotNumber;
+    });
+
+    return positions;
+  }, [session, lineupParties, lineupPartySlots]);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) {
+      setUserAvatarUrl(null);
+      return;
+    }
+
+    let cancelled = false;
+    try {
+      const cached = window.localStorage.getItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`);
+      setUserAvatarUrl(cached && cached.startsWith('data:image/') ? cached : null);
+    } catch {
+      setUserAvatarUrl(null);
+    }
+
+    void fetchUserAvatar(userId)
+      .then((remoteAvatar) => {
+        if (cancelled) return;
+        setUserAvatarUrl(remoteAvatar);
+        try {
+          if (remoteAvatar) {
+            window.localStorage.setItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`, remoteAvatar);
+          } else {
+            window.localStorage.removeItem(`${USER_AVATAR_STORAGE_PREFIX}${userId}`);
+          }
+        } catch {
+          // Ignore local cache quota issues
+        }
+      })
+      .catch(() => {
+        // Keep cached avatar silently if fetch fails
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user.id]);
+
+  const selfMemberRecord = useMemo<GuildLeagueSignup | null>(() => {
+    if (!session) return null;
+    const found = signups.find((member) => member.id === session.user.id);
+    if (found) return found;
+    return {
+      id: session.user.id,
+      nickname: session.user.nickname,
+      nickname_key: session.user.nickname.trim().toLowerCase(),
+      job: session.user.job,
+      field: 'main',
+      role: session.user.role,
+      created_at: '',
+    };
+  }, [session, signups]);
+
+  const handleCancelOwnLeave = useCallback(async () => {
+    if (!session) return;
+    setIsCancellingLeave(true);
+    try {
+      await deleteGuildEventLeave(currentEventKey, session.user.id);
+      await loadEventLeaves(currentEventKey);
+      showToast({
+        type: 'success',
+        title: 'Izin hadir dibatalkan',
+        message: `Status izin ${session.user.nickname} untuk event ini telah dibatalkan.`,
+      });
+    } catch (error) {
+      showToast({
+        type: 'error',
+        title: 'Gagal membatalkan izin',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Terjadi kesalahan saat membatalkan izin hadir.',
+      });
+    } finally {
+      setIsCancellingLeave(false);
+    }
+  }, [session, currentEventKey, loadEventLeaves, showToast]);
 
   const refreshAll = useCallback(
     async (tokenOverride?: string) => {
       await Promise.all([
         loadSignups(tokenOverride),
-        loadTeamSlots(),
+        loadLineupParties(),
         loadFixedParties(),
-        loadRosterTitles(),
         loadGuildLogo(),
         loadEventLeaves(),
+        loadUserAvatars(),
       ]);
     },
     [
       loadSignups,
-      loadTeamSlots,
+      loadLineupParties,
       loadFixedParties,
-      loadRosterTitles,
       loadGuildLogo,
       loadEventLeaves,
+      loadUserAvatars,
     ],
   );
 
@@ -274,12 +410,23 @@ export default function App() {
     { id: 'party', label: 'Party Tetap', count: fixedParties.length, icon: Shield },
   ];
 
-  const currentUserJobMeta = session ? getJobByName(session.user.job) : null;
-
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-slate-50 text-slate-900">
-        <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">
+      <div className="relative min-h-screen bg-gradient-to-br from-indigo-50/80 via-slate-50 to-purple-50/70 text-slate-900">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-28 -left-24 h-96 w-96 rounded-full bg-indigo-300/25 blur-3xl" />
+          <div className="absolute top-1/4 -right-24 h-80 w-80 rounded-full bg-violet-300/25 blur-3xl" />
+          <div className="absolute -bottom-24 left-1/3 h-96 w-96 rounded-full bg-sky-200/30 blur-3xl" />
+        </div>
+        <main
+          aria-hidden={!session}
+          className={`relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 transition-all duration-300 ${
+            !session ? 'blur-[6px] opacity-80 pointer-events-none select-none' : ''
+          }`}
+        >
           <header className="max-w-2xl mx-auto text-center space-y-1.5">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
               Pendataan Guild League &amp; Polarity
@@ -293,48 +440,6 @@ export default function App() {
             </p>
           </header>
 
-          {session && currentUserJobMeta && (
-            <section
-              aria-label="Akun aktif"
-              className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-xs px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-            >
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                  {session.user.nickname}
-                </span>
-                <span
-                  style={{
-                    backgroundColor: currentUserJobMeta.color,
-                    color: currentUserJobMeta.textColor,
-                  }}
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  {currentUserJobMeta.name}
-                </span>
-                {isAdmin ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900 shrink-0">
-                    <Shield aria-hidden="true" className="w-3 h-3" />
-                    <span>Admin</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-xs font-bold text-[#3730A3] shrink-0">
-                    <User aria-hidden="true" className="w-3 h-3" />
-                    <span>Anggota</span>
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-              >
-                <LogOut aria-hidden="true" className="w-4 h-4" />
-                <span>Keluar</span>
-              </button>
-            </section>
-          )}
-
           <GuildInfoCard
             logoUrl={guildLogoUrl}
             isAdmin={isAdmin}
@@ -342,141 +447,186 @@ export default function App() {
             onNotify={showToast}
           />
 
-          {!session ? (
-            <AuthScreen
-              onAuthenticated={(nextSession) => {
-                setSession(nextSession);
-                void refreshAll(nextSession.token);
+          <EventCountdown
+            signups={signups}
+            leaves={eventLeaves}
+            hasCurrentUserLeave={hasCurrentUserLeave}
+            isCancellingLeave={isCancellingLeave}
+            onOpenLeaveModal={() => setIsLeaveModalOpen(true)}
+            onCancelOwnLeave={() => void handleCancelOwnLeave()}
+            onEventKeyChange={handleEventKeyChange}
+          />
+
+          {session && (
+            <AccountStatusCard
+              user={session.user}
+              avatarUrl={userAvatarUrl}
+              lineupPositions={userLineupPositions}
+              hasCurrentUserLeave={hasCurrentUserLeave}
+              leaveMessage={currentUserLeave?.message ?? null}
+              onAvatarSaved={(nextAvatarUrl) => {
+                setUserAvatarUrl(nextAvatarUrl);
+                setUserAvatars((prev) => ({
+                  ...prev,
+                  [session.user.id]: nextAvatarUrl,
+                }));
               }}
+              onAvatarDeleted={() => {
+                setUserAvatarUrl(null);
+                setUserAvatars((prev) => {
+                  const next = { ...prev };
+                  delete next[session.user.id];
+                  return next;
+                });
+              }}
+              onEdit={() => setIsEditingSelf(true)}
+              onLogout={handleLogout}
               onNotify={showToast}
             />
-          ) : (
-            <>
-              <EventCountdown
-                signups={signups}
-                leaves={eventLeaves}
-                onOpenLeaveModal={() => setIsLeaveModalOpen(true)}
-                onEventKeyChange={handleEventKeyChange}
-              />
+          )}
 
-              <nav aria-label="Menu utama" className="max-w-2xl mx-auto">
-                <div
-                  role="tablist"
-                  className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 sm:p-2 bg-white rounded-2xl border-2 border-slate-200 shadow-sm"
-                >
-                  {tabs.map((tab) => {
-                    const isSelected = activeTab === tab.id;
-                    const Icon = tab.icon;
+          <nav aria-label="Menu utama" className="max-w-2xl mx-auto">
+            <div
+              role="tablist"
+              className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 sm:p-2 bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.06)]"
+            >
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                const Icon = tab.icon;
 
-                    return (
-                      <motion.button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        whileHover={{ scale: isSelected ? 1 : 1.02 }}
-                        whileTap={{ scale: 0.97 }}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`relative min-h-[48px] sm:min-h-[52px] px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-base font-bold whitespace-nowrap transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
-                          isSelected
-                            ? 'text-white'
-                            : 'text-slate-700 hover:text-[#3730A3] hover:bg-slate-50'
-                        }`}
-                      >
-                        {isSelected && (
-                          <motion.span
-                            layoutId="active-main-tab-bg"
-                            transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                            className="absolute inset-0 rounded-xl bg-[#3730A3] shadow-md shadow-indigo-950/20"
-                          />
-                        )}
-                        <span className="relative z-10 flex items-center justify-center gap-1 sm:gap-2 min-w-0">
-                          <Icon aria-hidden="true" className="hidden sm:block w-5 h-5 shrink-0" />
-                          <span className="truncate">{tab.label}</span>
-                          {tab.count !== undefined && (
-                            <span
-                              className={`text-[11px] sm:text-sm font-bold tabular-nums shrink-0 ${
-                                isSelected ? 'text-indigo-100' : 'text-slate-500'
-                              }`}
-                            >
-                              ({tab.count})
-                            </span>
-                          )}
-                        </span>
-                      </motion.button>
-                    );
-                  })}
-                </div>
-              </nav>
-
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={activeTab}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{
-                    opacity: 1,
-                    y: 0,
-                    transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
-                  }}
-                  exit={{
-                    opacity: 0,
-                    y: -6,
-                    transition: { duration: 0.15, ease: [0.4, 0, 1, 1] },
-                  }}
-                >
-                  {activeTab === 'signup' ? (
-                    <div className="max-w-2xl mx-auto space-y-8 sm:space-y-10">
-                      {isAdmin && (
-                        <RegistrationForm
-                          sessionToken={session.token}
-                          onSuccess={() => refreshAll()}
-                          onNotify={showToast}
-                        />
-                      )}
-
-                      <JobSummaryCard signups={signups} isLoading={isSignupsLoading} />
-
-                      <SignupList
-                        currentUser={session.user}
-                        sessionToken={session.token}
-                        signups={signups}
-                        leaveBySignupId={leaveBySignupId}
-                        isLoading={isSignupsLoading}
-                        error={signupsError}
-                        onRefresh={() => refreshAll()}
-                        onCurrentUserUpdated={handleCurrentUserUpdated}
+                return (
+                  <motion.button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    whileHover={{ scale: isSelected ? 1 : 1.02 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative min-h-[48px] sm:min-h-[52px] px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-base font-bold whitespace-nowrap transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
+                      isSelected
+                        ? 'text-white'
+                        : 'text-slate-700 hover:text-[#3730A3] hover:bg-slate-50'
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="active-main-tab-bg"
+                        transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                        className="absolute inset-0 rounded-xl bg-[#3730A3] shadow-md shadow-indigo-950/20"
                       />
-                    </div>
-                  ) : activeTab === 'roster' ? (
-                    <TeamRosterTab
-                      isAdmin={isAdmin}
+                    )}
+                    <span className="relative z-10 flex items-center justify-center gap-1 sm:gap-2 min-w-0">
+                      <Icon aria-hidden="true" className="hidden sm:block w-5 h-5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                      {tab.count !== undefined && (
+                        <span
+                          className={`text-[11px] sm:text-sm font-bold tabular-nums shrink-0 ${
+                            isSelected ? 'text-indigo-100' : 'text-slate-500'
+                          }`}
+                        >
+                          ({tab.count})
+                        </span>
+                      )}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </nav>
+
+          {!session ? (
+            <div className="max-w-2xl mx-auto space-y-6">
+              <JobSummaryCard signups={[]} isLoading={false} />
+            </div>
+          ) : (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                }}
+                exit={{
+                  opacity: 0,
+                  y: -6,
+                  transition: { duration: 0.15, ease: [0.4, 0, 1, 1] },
+                }}
+              >
+                {activeTab === 'signup' ? (
+                  <div className="max-w-2xl mx-auto space-y-8 sm:space-y-10">
+                    {isAdmin && (
+                      <RegistrationForm
+                        sessionToken={session.token}
+                        onSuccess={() => refreshAll()}
+                        onNotify={showToast}
+                      />
+                    )}
+
+                    <JobSummaryCard signups={signups} isLoading={isSignupsLoading} />
+
+                    <SignupList
+                      currentUser={session.user}
+                      sessionToken={session.token}
                       signups={signups}
-                      teamSlots={teamSlots}
-                      rosterTitles={rosterTitles}
+                      userAvatars={userAvatars}
                       leaveBySignupId={leaveBySignupId}
-                      isLoading={isSignupsLoading || isSlotsLoading}
-                      error={slotsError ?? signupsError}
+                      isLoading={isSignupsLoading}
+                      error={signupsError}
                       onRefresh={() => refreshAll()}
-                      onNotify={showToast}
+                      onCurrentUserUpdated={handleCurrentUserUpdated}
                     />
-                  ) : (
-                    <PartyTetapTab
-                      isAdmin={isAdmin}
-                      signups={signups}
-                      parties={fixedParties}
-                      partySlots={fixedPartySlots}
-                      leaveBySignupId={leaveBySignupId}
-                      isLoading={isSignupsLoading || isPartiesLoading}
-                      error={partiesError ?? signupsError}
-                      onRefresh={() => refreshAll()}
-                      onNotify={showToast}
-                    />
-                  )}
-                </motion.div>
-              </AnimatePresence>
-            </>
+                  </div>
+                ) : activeTab === 'roster' ? (
+                  <TeamRosterTab
+                    isAdmin={isAdmin}
+                    signups={signups}
+                    parties={lineupParties}
+                    partySlots={lineupPartySlots}
+                    leaveBySignupId={leaveBySignupId}
+                    isLoading={isSignupsLoading || isLineupLoading}
+                    error={lineupError ?? signupsError}
+                    onRefresh={() => refreshAll()}
+                    onNotify={showToast}
+                  />
+                ) : (
+                  <PartyTetapTab
+                    isAdmin={isAdmin}
+                    signups={signups}
+                    parties={fixedParties}
+                    partySlots={fixedPartySlots}
+                    leaveBySignupId={leaveBySignupId}
+                    isLoading={isSignupsLoading || isPartiesLoading}
+                    error={partiesError ?? signupsError}
+                    onRefresh={() => refreshAll()}
+                    onNotify={showToast}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
+
+        {!session && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Masuk atau Daftar Anggota"
+            className="fixed inset-0 z-40 overflow-y-auto bg-slate-900/35 backdrop-blur-md p-4 sm:p-6 flex"
+          >
+            <div className="m-auto w-full max-w-lg">
+              <AuthScreen
+                onAuthenticated={(nextSession) => {
+                  setSession(nextSession);
+                  void refreshAll(nextSession.token);
+                }}
+                onNotify={showToast}
+              />
+            </div>
+          </div>
+        )}
 
         {session && isLeaveModalOpen && (
           <LeaveRequestModal
@@ -490,6 +640,26 @@ export default function App() {
             onClose={() => setIsLeaveModalOpen(false)}
             onSaved={() => loadEventLeaves(currentEventKey)}
             onNotify={showToast}
+          />
+        )}
+
+        {session && isEditingSelf && selfMemberRecord && (
+          <EditMemberModal
+            sessionToken={session.token}
+            isAdmin={isAdmin}
+            isSelf={true}
+            member={selfMemberRecord}
+            onClose={() => setIsEditingSelf(false)}
+            onSaved={async (updatedUser) => {
+              handleCurrentUserUpdated(updatedUser);
+              setIsEditingSelf(false);
+              showToast({
+                type: 'success',
+                title: 'Akun diperbarui',
+                message: `Data akun ${updatedUser.nickname} berhasil disimpan.`,
+              });
+              await refreshAll();
+            }}
           />
         )}
 

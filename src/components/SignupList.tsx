@@ -26,6 +26,7 @@ interface SignupListProps {
   currentUser: AuthUser;
   sessionToken: string;
   signups: GuildLeagueSignup[];
+  userAvatars?: Record<string, string>;
   leaveBySignupId?: Map<string, GuildEventLeave>;
   isLoading: boolean;
   error: string | null;
@@ -37,6 +38,7 @@ export function SignupList({
   currentUser,
   sessionToken,
   signups,
+  userAvatars,
   leaveBySignupId,
   isLoading,
   error,
@@ -176,7 +178,7 @@ export function SignupList({
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] overflow-hidden">
         {isLoading && signups.length === 0 ? (
           <div className="px-5 py-10 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-slate-400" />
@@ -209,6 +211,8 @@ export function SignupList({
             {filteredEntries.map(({ member, orderNumber }) => {
               const jobMeta = getJobByName(member.job);
               const memberLeave = leaveBySignupId?.get(member.id);
+              const memberAvatarUrl = userAvatars?.[member.id] ?? null;
+              const initials = member.nickname.trim().slice(0, 2).toUpperCase() || 'JG';
               const isSelf = member.id === currentUser.id;
               const canEdit = isAdmin || isSelf;
               const canDelete = isAdmin;
@@ -220,10 +224,25 @@ export function SignupList({
                     isSelf ? 'bg-indigo-50/40' : ''
                   }`}
                 >
-                  <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                    <span className="text-xs font-medium text-slate-400 tabular-nums w-6 shrink-0 pt-1 sm:pt-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <span className="text-xs font-medium text-slate-400 tabular-nums w-6 shrink-0">
                       {orderNumber}.
                     </span>
+
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                      {memberAvatarUrl ? (
+                        <img
+                          src={memberAvatarUrl}
+                          alt={`Logo ${member.nickname}`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-xs font-bold text-slate-600 select-none">
+                          {initials}
+                        </span>
+                      )}
+                    </div>
+
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">

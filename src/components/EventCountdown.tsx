@@ -1,19 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, ChevronDown, UserCheck } from 'lucide-react';
+import { CalendarClock, ChevronDown, Loader2, UserCheck, XCircle } from 'lucide-react';
 import type { GuildEventLeave, GuildLeagueSignup } from '../types/signup';
 import { getActiveGuildEvent, splitRemainingTime } from '../utils/guildEvents';
 
 interface EventCountdownProps {
   signups: GuildLeagueSignup[];
   leaves: GuildEventLeave[];
+  hasCurrentUserLeave: boolean;
+  isCancellingLeave?: boolean;
   onOpenLeaveModal: () => void;
+  onCancelOwnLeave: () => void;
   onEventKeyChange: (nextEventKey: string) => void;
 }
 
 export function EventCountdown({
   signups,
   leaves,
+  hasCurrentUserLeave,
+  isCancellingLeave = false,
   onOpenLeaveModal,
+  onCancelOwnLeave,
   onEventKeyChange,
 }: EventCountdownProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -65,7 +71,7 @@ export function EventCountdown({
 
   return (
     <section aria-labelledby="countdown-heading" className="max-w-2xl mx-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
+      <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -85,14 +91,30 @@ export function EventCountdown({
             <p className="text-xs sm:text-sm text-slate-600">{activeEvent.dateLabelWib}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenLeaveModal}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-xs sm:text-sm font-bold text-slate-950 shadow-xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2"
-          >
-            <UserCheck aria-hidden="true" className="w-4 h-4" />
-            <span>Izin Hadir</span>
-          </button>
+          {hasCurrentUserLeave ? (
+            <button
+              type="button"
+              disabled={isCancellingLeave}
+              onClick={onCancelOwnLeave}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs sm:text-sm font-bold text-red-700 shadow-xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+            >
+              {isCancellingLeave ? (
+                <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+              ) : (
+                <XCircle aria-hidden="true" className="w-4 h-4" />
+              )}
+              <span>{isCancellingLeave ? 'Membatalkan...' : 'Batalkan Izin Hadir'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenLeaveModal}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-xs sm:text-sm font-bold text-slate-950 shadow-xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2"
+            >
+              <UserCheck aria-hidden="true" className="w-4 h-4" />
+              <span>Izin Hadir</span>
+            </button>
+          )}
         </div>
 
         <div className="space-y-2">

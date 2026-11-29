@@ -1,71 +1,16 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { saveGuildLogo } from '../lib/supabase';
+import { rasterizeImageFile, validateImageUploadFile } from '../utils/image';
 import type { ToastData } from './Toast';
 
 const LOGO_STORAGE_KEY = 'javaglitch-guild-logo-v1';
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const TARGET_SIZE_PX = 256;
 
 interface GuildInfoCardProps {
   logoUrl: string | null;
   isAdmin?: boolean;
   onLogoSaved: (nextLogoUrl: string) => void;
   onNotify: (toast: Omit<ToastData, 'id'>) => void;
-}
-
-function rasterizeImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-
-    img.onload = () => {
-      try {
-        const width = img.naturalWidth || TARGET_SIZE_PX;
-        const height = img.naturalHeight || TARGET_SIZE_PX;
-        const scale = Math.min(1, TARGET_SIZE_PX / Math.max(width, height));
-        const targetWidth = Math.max(1, Math.round(width * scale));
-        const targetHeight = Math.max(1, Math.round(height * scale));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Gagal memproses gambar.'));
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-        const webpDataUrl = canvas.toDataURL('image/webp', 0.9);
-        if (webpDataUrl.startsWith('data:image/webp') && webpDataUrl.length < 180_000) {
-          resolve(webpDataUrl);
-          return;
-        }
-
-        const pngDataUrl = canvas.toDataURL('image/png');
-        if (pngDataUrl.length < 220_000) {
-          resolve(pngDataUrl);
-          return;
-        }
-
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      } catch {
-        reject(new Error('Gagal mengolah file gambar.'));
-      } finally {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('File gambar tidak dapat dibaca atau rusak.'));
-    };
-
-    img.src = objectUrl;
-  });
 }
 
 function YouTubeIcon() {
@@ -113,20 +58,12 @@ export function GuildInfoCard({
     event.target.value = '';
     if (!file || isUploading) return;
 
-    if (!file.type.startsWith('image/')) {
+    const validationError = validateImageUploadFile(file);
+    if (validationError) {
       onNotify({
         type: 'error',
-        title: 'Format file tidak didukung',
-        message: 'Pilih file gambar seperti PNG, JPG, atau WebP.',
-      });
-      return;
-    }
-
-    if (file.size > MAX_UPLOAD_BYTES) {
-      onNotify({
-        type: 'error',
-        title: 'Ukuran gambar terlalu besar',
-        message: 'Ukuran file maksimal 5 MB.',
+        title: validationError.title,
+        message: validationError.message,
       });
       return;
     }
@@ -162,7 +99,7 @@ export function GuildInfoCard({
   return (
     <section
       aria-label="Informasi Guild JAVAGLITCH"
-      className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5"
+      className="max-w-2xl mx-auto bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] p-4 sm:p-5"
     >
       {isAdmin && (
         <input

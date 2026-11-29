@@ -138,7 +138,7 @@ export function RegistrationForm({ sessionToken, onSuccess, onNotify }: Registra
 
   return (
     <section aria-labelledby="form-heading">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7">
+      <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] p-5 sm:p-7">
         <div className="mb-5">
           <h2 id="form-heading" className="text-lg sm:text-xl font-bold text-slate-900">
             Tambah Anggota Baru

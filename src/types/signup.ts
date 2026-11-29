@@ -1,4 +1,4 @@
-import type { DivisionId } from '../constants/teams';
+import type { LineupCategoryId } from '../constants/teams';
 
 export type FieldType = 'main' | 'sub';
 
@@ -27,10 +27,16 @@ export interface GuildLeagueSignup {
   created_at: string;
 }
 
-export interface GuildLeagueTeamSlot {
+export interface GuildLineupParty {
+  id: string;
+  category: LineupCategoryId;
+  name: string;
+  created_at: string;
+}
+
+export interface GuildLineupPartySlot {
   slot_key: string;
-  division: DivisionId;
-  team_number: number;
+  party_id: string;
   slot_number: number;
   signup_id: string;
   updated_at: string;
@@ -47,12 +53,6 @@ export interface GuildLeagueFixedPartySlot {
   party_id: string;
   slot_number: number;
   signup_id: string;
-  updated_at: string;
-}
-
-export interface GuildLeagueRosterTitle {
-  title_key: string;
-  title: string;
   updated_at: string;
 }
 

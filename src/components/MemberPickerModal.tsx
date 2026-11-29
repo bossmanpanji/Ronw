@@ -1,47 +1,34 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Search, X } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
-import {
-  DIVISIONS,
-  makeDivisionTitleKey,
-  makeTeamTitleKey,
-  SLOTS_PER_TEAM,
-  TEAMS_PER_DIVISION,
-  type DivisionId,
-} from '../constants/teams';
-import { clearGuildLeagueTeamSlot, upsertGuildLeagueTeamSlot } from '../lib/supabase';
+import { getCategoryConfig, getCategoryLabel } from '../constants/teams';
+import { clearGuildLineupPartySlot, upsertGuildLineupPartySlot } from '../lib/supabase';
 import type {
   GuildEventLeave,
-  GuildLeagueRosterTitle,
   GuildLeagueSignup,
-  GuildLeagueTeamSlot,
+  GuildLineupParty,
+  GuildLineupPartySlot,
 } from '../types/signup';
 
 interface MemberPickerModalProps {
-  division: DivisionId;
-  divisionLabel: string;
-  teamNumber: number;
-  teamLabel?: string;
+  party: GuildLineupParty;
   slotNumber: number;
-  currentSlot: GuildLeagueTeamSlot | undefined;
+  currentSlot: GuildLineupPartySlot | undefined;
   signups: GuildLeagueSignup[];
-  allSlots: GuildLeagueTeamSlot[];
-  rosterTitles?: GuildLeagueRosterTitle[];
+  parties: GuildLineupParty[];
+  allSlots: GuildLineupPartySlot[];
   leaveBySignupId?: Map<string, GuildEventLeave>;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }
 
 export function MemberPickerModal({
-  division,
-  divisionLabel,
-  teamNumber,
-  teamLabel,
+  party,
   slotNumber,
   currentSlot,
   signups,
+  parties,
   allSlots,
-  rosterTitles = [],
   leaveBySignupId,
   onClose,
   onSaved,
@@ -63,42 +50,24 @@ export function MemberPickerModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSaving, onClose]);
 
-  const divisionMap = useMemo(() => {
-    const map = new Map<DivisionId, (typeof DIVISIONS)[number]>();
-    for (const d of DIVISIONS) {
-      map.set(d.id, d);
+  const partyMap = useMemo(() => {
+    const map = new Map<string, GuildLineupParty>();
+    for (const p of parties) {
+      map.set(p.id, p);
     }
     return map;
-  }, []);
-
-  const titleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of rosterTitles) {
-      map.set(item.title_key, item.title);
-    }
-    return map;
-  }, [rosterTitles]);
-
-  const resolvedTeamLabel =
-    teamLabel ?? titleMap.get(makeTeamTitleKey(division, teamNumber)) ?? `Team ${teamNumber}`;
+  }, [parties]);
 
   const assignmentsBySignupId = useMemo(() => {
-    const map = new Map<string, GuildLeagueTeamSlot[]>();
+    const map = new Map<string, GuildLineupPartySlot[]>();
     for (const slot of allSlots) {
-      if (
-        slot.team_number < 1 ||
-        slot.team_number > TEAMS_PER_DIVISION ||
-        slot.slot_number < 1 ||
-        slot.slot_number > SLOTS_PER_TEAM
-      ) {
-        continue;
-      }
+      if (!partyMap.has(slot.party_id)) continue;
       const existing = map.get(slot.signup_id) ?? [];
       existing.push(slot);
       map.set(slot.signup_id, existing);
     }
     return map;
-  }, [allSlots]);
+  }, [allSlots, partyMap]);
 
   const filteredSignups = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -116,9 +85,8 @@ export function MemberPickerModal({
     setErrorMessage(null);
 
     try {
-      await upsertGuildLeagueTeamSlot({
-        division,
-        teamNumber,
+      await upsertGuildLineupPartySlot({
+        partyId: party.id,
         slotNumber,
         signupId,
       });
@@ -127,7 +95,7 @@ export function MemberPickerModal({
       const message =
         error instanceof Error
           ? error.message
-          : 'Gagal menyimpan anggota ke slot team. Silakan coba lagi.';
+          : 'Gagal menyimpan anggota ke party raid. Silakan coba lagi.';
       setErrorMessage(message);
       setIsSaving(false);
     }
@@ -139,13 +107,13 @@ export function MemberPickerModal({
     setErrorMessage(null);
 
     try {
-      await clearGuildLeagueTeamSlot(currentSlot.slot_key);
+      await clearGuildLineupPartySlot(currentSlot.slot_key);
       await onSaved();
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : 'Gagal mengosongkan slot team. Silakan coba lagi.';
+          : 'Gagal mengosongkan slot party raid. Silakan coba lagi.';
       setErrorMessage(message);
       setIsSaving(false);
     }
@@ -167,12 +135,12 @@ export function MemberPickerModal({
       >
         <div className="px-5 pt-5 pb-4 border-b border-slate-200 space-y-3 shrink-0">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h3 id={titleId} className="text-lg font-bold text-slate-900">
-                Pilih Anggota
+                Pilih Anggota Party
               </h3>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                {divisionLabel} · {resolvedTeamLabel} · Slot {slotNumber}
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 truncate">
+                {getCategoryLabel(party.category)} · {party.name} · Slot {slotNumber}
               </p>
             </div>
             <button
@@ -230,11 +198,21 @@ export function MemberPickerModal({
               const memberLeave = leaveBySignupId?.get(member.id);
               const memberSlots = assignmentsBySignupId.get(member.id) ?? [];
               const isCurrentSlotMember = currentSlot?.signup_id === member.id;
-              const sameDivisionSlot = memberSlots.find(
-                (s) => s.division === division && s.slot_key !== currentSlot?.slot_key,
-              );
-              const otherDivisionSlots = memberSlots.filter((s) => s.division !== division);
-              const isBlocked = Boolean(sameDivisionSlot);
+
+              const sameCategorySlot = memberSlots.find((s) => {
+                const slotParty = partyMap.get(s.party_id);
+                return (
+                  slotParty?.category === party.category && s.slot_key !== currentSlot?.slot_key
+                );
+              });
+              const otherCategorySlots = memberSlots.filter((s) => {
+                const slotParty = partyMap.get(s.party_id);
+                return slotParty && slotParty.category !== party.category;
+              });
+              const sameCategoryParty = sameCategorySlot
+                ? partyMap.get(sameCategorySlot.party_id)
+                : undefined;
+              const isBlocked = Boolean(sameCategorySlot);
 
               return (
                 <button
@@ -271,31 +249,20 @@ export function MemberPickerModal({
                         Izin: {memberLeave.message}
                       </p>
                     )}
-                    {(sameDivisionSlot || otherDivisionSlots.length > 0) && (
+                    {(sameCategorySlot || otherCategorySlots.length > 0) && (
                       <div className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        {sameDivisionSlot && (
+                        {sameCategorySlot && sameCategoryParty && (
                           <span className="text-amber-700 font-medium">
-                            Sudah di{' '}
-                            {titleMap.get(
-                              makeTeamTitleKey(
-                                sameDivisionSlot.division,
-                                sameDivisionSlot.team_number,
-                              ),
-                            ) ?? `Team ${sameDivisionSlot.team_number}`}
+                            Sudah di {sameCategoryParty.name} (Slot {sameCategorySlot.slot_number})
                           </span>
                         )}
-                        {!sameDivisionSlot && otherDivisionSlots.length > 0 && (
+                        {!sameCategorySlot && otherCategorySlots.length > 0 && (
                           <span className="inline-flex flex-wrap items-center gap-1.5">
                             <span>Terisi di:</span>
-                            {otherDivisionSlots.map((s) => {
-                              const divInfo = divisionMap.get(s.division);
-                              const customDivLabel =
-                                titleMap.get(makeDivisionTitleKey(s.division)) ??
-                                divInfo?.label ??
-                                s.division;
-                              const customTeamLabel =
-                                titleMap.get(makeTeamTitleKey(s.division, s.team_number)) ??
-                                `T${s.team_number}`;
+                            {otherCategorySlots.map((s) => {
+                              const slotParty = partyMap.get(s.party_id);
+                              if (!slotParty) return null;
+                              const catConfig = getCategoryConfig(slotParty.category);
                               return (
                                 <span
                                   key={s.slot_key}
@@ -304,10 +271,10 @@ export function MemberPickerModal({
                                   <span
                                     aria-hidden="true"
                                     className="w-2 h-2 rounded-full shrink-0"
-                                    style={{ backgroundColor: divInfo?.color ?? '#64748B' }}
+                                    style={{ backgroundColor: catConfig.color }}
                                   />
                                   <span>
-                                    {customDivLabel} ({customTeamLabel})
+                                    {catConfig.label} ({slotParty.name})
                                   </span>
                                 </span>
                               );

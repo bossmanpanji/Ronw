@@ -152,11 +152,11 @@ export function AuthScreen({ onAuthenticated, onNotify }: AuthScreenProps) {
 
   return (
     <section aria-label="Masuk atau Daftar Anggota" className="max-w-lg mx-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-5">
+      <div className="bg-white/75 backdrop-blur-2xl rounded-2xl border border-white/70 ring-1 ring-slate-900/5 shadow-[0_24px_60px_rgba(15,23,42,0.2)] p-5 sm:p-7 space-y-5">
         <div
           role="tablist"
           aria-label="Mode autentikasi"
-          className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100 rounded-xl border border-slate-200"
+          className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100/75 backdrop-blur-sm rounded-xl border border-white/70 ring-1 ring-slate-200/60"
         >
           <button
             type="button"

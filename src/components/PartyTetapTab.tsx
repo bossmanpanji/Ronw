@@ -267,7 +267,7 @@ export function PartyTetapTab({
       </div>
 
       {isAdmin && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5">
+        <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_24px_rgb(15,23,42,0.05)] p-4 sm:p-5">
           <form onSubmit={handleCreateParty} noValidate className="space-y-2">
             <label
               htmlFor="new-party-name-input"
@@ -333,12 +333,12 @@ export function PartyTetapTab({
       )}
 
       {isLoading && parties.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-12 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+        <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 px-5 py-12 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-slate-400" />
           <span>Memuat daftar party tetap...</span>
         </div>
       ) : parties.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-12 text-center text-sm text-slate-500">
+        <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 px-5 py-12 text-center text-sm text-slate-500">
           {isAdmin
             ? 'Belum ada party tetap. Tambahkan nama team di atas untuk mulai menyusun 5 anggota.'
             : 'Belum ada party tetap yang disusun oleh Admin.'}
@@ -354,9 +354,9 @@ export function PartyTetapTab({
             return (
               <div
                 key={party.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+                className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_24px_rgb(15,23,42,0.05)] overflow-hidden"
               >
-                <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2">
+                <div className="px-4 sm:px-5 py-3 border-b border-slate-200/70 bg-white/40 flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <h3 className="text-base font-bold text-slate-900 break-words">
                       {party.name}

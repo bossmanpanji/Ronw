@@ -1,42 +1,39 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  Castle,
   Download,
   Loader2,
   Megaphone,
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
+  Trash2,
+  Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getJobByName } from '../constants/jobs';
 import {
-  DIVISIONS,
+  getCategoryConfig,
   getCategoryLabel,
-  getDivisionsByCategory,
   LINEUP_CATEGORIES,
-  makeDivisionTitleKey,
-  makeSlotKey,
-  makeTeamTitleKey,
   SLOTS_PER_TEAM,
-  TEAMS_PER_DIVISION,
-  type DivisionConfig,
-  type DivisionId,
   type LineupCategoryId,
 } from '../constants/teams';
 import {
-  clearGuildLeagueTeamSlot,
-  deleteGuildLeagueRosterTitle,
-  upsertGuildLeagueRosterTitle,
+  clearGuildLineupPartySlot,
+  createGuildLineupParty,
+  deleteGuildLineupParty,
+  renameGuildLineupParty,
 } from '../lib/supabase';
 import type {
   GuildEventLeave,
-  GuildLeagueRosterTitle,
   GuildLeagueSignup,
-  GuildLeagueTeamSlot,
+  GuildLineupParty,
+  GuildLineupPartySlot,
 } from '../types/signup';
 import { downloadTeamRosterCsv } from '../utils/csv';
 import { MemberPickerModal } from './MemberPickerModal';
@@ -46,8 +43,8 @@ import type { ToastData } from './Toast';
 interface TeamRosterTabProps {
   isAdmin?: boolean;
   signups: GuildLeagueSignup[];
-  teamSlots: GuildLeagueTeamSlot[];
-  rosterTitles: GuildLeagueRosterTitle[];
+  parties: GuildLineupParty[];
+  partySlots: GuildLineupPartySlot[];
   leaveBySignupId?: Map<string, GuildEventLeave>;
   isLoading: boolean;
   error: string | null;
@@ -55,31 +52,22 @@ interface TeamRosterTabProps {
   onNotify: (toast: Omit<ToastData, 'id'>) => void;
 }
 
-interface ActiveSlotTarget {
-  division: DivisionId;
-  divisionLabel: string;
-  teamNumber: number;
-  teamLabel: string;
-  slotNumber: number;
-}
+const CATEGORY_ICONS: Record<LineupCategoryId, typeof Trophy> = {
+  'guild-league': Trophy,
+  siege: Castle,
+  polarity: Zap,
+};
 
-interface EditingTitleTarget {
-  titleKey: string;
-  defaultTitle: string;
-  currentTitle: string;
-  kindLabel: string;
-}
-
-function validateRosterTitle(raw: string): string | null {
+function validatePartyName(raw: string): string | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
-    return 'Judul wajib diisi.';
+    return 'Nama party raid wajib diisi.';
   }
   if (trimmed.length < 2) {
-    return 'Judul minimal 2 karakter.';
+    return 'Nama party raid minimal 2 karakter.';
   }
   if (trimmed.length > 32) {
-    return 'Judul maksimal 32 karakter.';
+    return 'Nama party raid maksimal 32 karakter.';
   }
   return null;
 }
@@ -87,8 +75,8 @@ function validateRosterTitle(raw: string): string | null {
 export function TeamRosterTab({
   isAdmin = false,
   signups,
-  teamSlots,
-  rosterTitles,
+  parties,
+  partySlots,
   leaveBySignupId,
   isLoading,
   error,
@@ -96,48 +84,45 @@ export function TeamRosterTab({
   onNotify,
 }: TeamRosterTabProps) {
   const [activeCategory, setActiveCategory] = useState<LineupCategoryId>('guild-league');
-  const [selectedDivision, setSelectedDivision] = useState<DivisionId>('main-1');
   const [searchQuery, setSearchQuery] = useState('');
-  const [pickerTarget, setPickerTarget] = useState<ActiveSlotTarget | null>(null);
+
+  const [newPartyName, setNewPartyName] = useState('');
+  const [newNameTouched, setNewNameTouched] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+
+  const [pickerTarget, setPickerTarget] = useState<{
+    party: GuildLineupParty;
+    slotNumber: number;
+  } | null>(null);
+
+  const [renamingParty, setRenamingParty] = useState<GuildLineupParty | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameTouched, setRenameTouched] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  const [deletingParty, setDeletingParty] = useState<GuildLineupParty | null>(null);
+  const [isDeletingParty, setIsDeletingParty] = useState(false);
+  const [deletePartyError, setDeletePartyError] = useState<string | null>(null);
+
   const [clearingSlotKey, setClearingSlotKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  const [editingTitleTarget, setEditingTitleTarget] = useState<EditingTitleTarget | null>(null);
-  const [titleInputValue, setTitleInputValue] = useState('');
-  const [titleInputTouched, setTitleInputTouched] = useState(false);
-  const [isSavingTitle, setIsSavingTitle] = useState(false);
-  const [titleError, setTitleError] = useState<string | null>(null);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
-  const titleValidationError = validateRosterTitle(titleInputValue);
+  const activeCategoryConfig = getCategoryConfig(activeCategory);
 
   useEffect(() => {
-    if (!editingTitleTarget) return;
+    if (!renamingParty && !deletingParty) return;
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape' && !isSavingTitle) {
-        setEditingTitleTarget(null);
+      if (event.key === 'Escape') {
+        if (renamingParty && !isRenaming) setRenamingParty(null);
+        if (deletingParty && !isDeletingParty) setDeletingParty(null);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingTitleTarget, isSavingTitle]);
-
-  const titleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of rosterTitles) {
-      map.set(item.title_key, item.title);
-    }
-    return map;
-  }, [rosterTitles]);
-
-  function getDivisionLabel(division: DivisionConfig): string {
-    return titleMap.get(makeDivisionTitleKey(division.id)) ?? division.label;
-  }
-
-  function getTeamLabel(divisionId: DivisionId, teamNumber: number): string {
-    return titleMap.get(makeTeamTitleKey(divisionId, teamNumber)) ?? `Team ${teamNumber}`;
-  }
+  }, [renamingParty, isRenaming, deletingParty, isDeletingParty]);
 
   const signupMap = useMemo(() => {
     const map = new Map<string, GuildLeagueSignup>();
@@ -147,258 +132,298 @@ export function TeamRosterTab({
     return map;
   }, [signups]);
 
+  const partyMap = useMemo(() => {
+    const map = new Map<string, GuildLineupParty>();
+    for (const p of parties) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [parties]);
+
   const slotMap = useMemo(() => {
-    const map = new Map<string, GuildLeagueTeamSlot>();
-    for (const slot of teamSlots) {
+    const map = new Map<string, GuildLineupPartySlot>();
+    for (const slot of partySlots) {
       map.set(slot.slot_key, slot);
     }
     return map;
-  }, [teamSlots]);
+  }, [partySlots]);
 
-  const divisionCounts = useMemo(() => {
-    const counts = new Map<DivisionId, number>();
-    for (const d of DIVISIONS) {
-      counts.set(d.id, 0);
-    }
-    for (const slot of teamSlots) {
-      if (
-        slot.team_number >= 1 &&
-        slot.team_number <= TEAMS_PER_DIVISION &&
-        slot.slot_number >= 1 &&
-        slot.slot_number <= SLOTS_PER_TEAM &&
-        signupMap.has(slot.signup_id)
-      ) {
-        counts.set(slot.division, (counts.get(slot.division) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [teamSlots, signupMap]);
+  const slotNumbers = useMemo(
+    () => Array.from({ length: SLOTS_PER_TEAM }, (_, idx) => idx + 1),
+    [],
+  );
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<LineupCategoryId, number>();
     for (const cat of LINEUP_CATEGORIES) {
       counts.set(cat.id, 0);
     }
-    for (const division of DIVISIONS) {
-      counts.set(
-        division.category,
-        (counts.get(division.category) ?? 0) + (divisionCounts.get(division.id) ?? 0),
-      );
+    for (const slot of partySlots) {
+      const party = partyMap.get(slot.party_id);
+      if (
+        party &&
+        slot.slot_number >= 1 &&
+        slot.slot_number <= SLOTS_PER_TEAM &&
+        signupMap.has(slot.signup_id)
+      ) {
+        counts.set(party.category, (counts.get(party.category) ?? 0) + 1);
+      }
     }
     return counts;
-  }, [divisionCounts]);
+  }, [partySlots, partyMap, signupMap]);
 
-  const categoryDivisions = useMemo(
-    () => getDivisionsByCategory(activeCategory),
-    [activeCategory],
+  const categoryParties = useMemo(
+    () => parties.filter((party) => party.category === activeCategory),
+    [parties, activeCategory],
   );
 
   const totalAssignedCount = useMemo(() => {
     let total = 0;
-    for (const count of divisionCounts.values()) {
-      total += count;
+    for (const slot of partySlots) {
+      if (partyMap.has(slot.party_id) && signupMap.has(slot.signup_id)) {
+        total += 1;
+      }
     }
     return total;
-  }, [divisionCounts]);
-
-  const currentDivisionConfig =
-    categoryDivisions.find((d) => d.id === selectedDivision) ?? categoryDivisions[0];
-  const currentDivisionCount = divisionCounts.get(currentDivisionConfig.id) ?? 0;
-  const maxSlotsPerDivision = TEAMS_PER_DIVISION * SLOTS_PER_TEAM;
-
-  function handleSelectCategory(categoryId: LineupCategoryId) {
-    setActiveCategory(categoryId);
-    const firstDivision = getDivisionsByCategory(categoryId)[0];
-    if (firstDivision) {
-      setSelectedDivision(firstDivision.id);
-    }
-    setActionError(null);
-  }
-
-  const teamNumbers = useMemo(
-    () => Array.from({ length: TEAMS_PER_DIVISION }, (_, idx) => idx + 1),
-    [],
-  );
-  const slotNumbers = useMemo(
-    () => Array.from({ length: SLOTS_PER_TEAM }, (_, idx) => idx + 1),
-    [],
-  );
+  }, [partySlots, partyMap, signupMap]);
 
   const searchResults = useMemo(() => {
     if (!trimmedQuery) {
       return {
-        matchedTeams: [] as { division: DivisionConfig; teamNumber: number }[],
+        matchedParties: [] as GuildLineupParty[],
         matchedSlotCount: 0,
       };
     }
 
-    const matchedTeams: { division: DivisionConfig; teamNumber: number }[] = [];
+    const matchedParties: GuildLineupParty[] = [];
     let matchedSlotCount = 0;
 
-    for (const division of DIVISIONS) {
-      for (const teamNumber of teamNumbers) {
-        let teamMatchCount = 0;
-        for (const slotNumber of slotNumbers) {
-          const slot = slotMap.get(makeSlotKey(division.id, teamNumber, slotNumber));
-          const member = slot ? signupMap.get(slot.signup_id) : undefined;
-          if (member && member.nickname.toLowerCase().includes(trimmedQuery)) {
-            teamMatchCount += 1;
-          }
+    for (const party of parties) {
+      let partyMatchCount = 0;
+      for (const slotNumber of slotNumbers) {
+        const slot = slotMap.get(`${party.id}:${slotNumber}`);
+        const member = slot ? signupMap.get(slot.signup_id) : undefined;
+        if (member && member.nickname.toLowerCase().includes(trimmedQuery)) {
+          partyMatchCount += 1;
         }
-        if (teamMatchCount > 0) {
-          matchedTeams.push({ division, teamNumber });
-          matchedSlotCount += teamMatchCount;
-        }
+      }
+      if (partyMatchCount > 0 || party.name.toLowerCase().includes(trimmedQuery)) {
+        matchedParties.push(party);
+        matchedSlotCount += partyMatchCount;
       }
     }
 
-    return { matchedTeams, matchedSlotCount };
-  }, [trimmedQuery, teamNumbers, slotNumbers, slotMap, signupMap]);
+    return { matchedParties, matchedSlotCount };
+  }, [trimmedQuery, parties, slotNumbers, slotMap, signupMap]);
 
   const unassignedMatches = useMemo(() => {
-    if (!trimmedQuery || searchResults.matchedTeams.length > 0) {
+    if (!trimmedQuery || searchResults.matchedParties.length > 0) {
       return [];
     }
-    return signups.filter((member) =>
-      member.nickname.toLowerCase().includes(trimmedQuery),
-    );
-  }, [trimmedQuery, searchResults.matchedTeams.length, signups]);
+    return signups.filter((member) => member.nickname.toLowerCase().includes(trimmedQuery));
+  }, [trimmedQuery, searchResults.matchedParties.length, signups]);
 
-  function openTitleEditor(target: EditingTitleTarget) {
-    setEditingTitleTarget(target);
-    setTitleInputValue(target.currentTitle);
-    setTitleInputTouched(false);
-    setTitleError(null);
+  const newNameError = validatePartyName(newPartyName);
+  const renameValidationError = validatePartyName(renameValue);
+
+  function handleSelectCategory(categoryId: LineupCategoryId) {
+    setActiveCategory(categoryId);
+    setNewPartyName('');
+    setNewNameTouched(false);
+    setActionError(null);
   }
 
-  async function handleSaveTitle(event: FormEvent<HTMLFormElement>) {
+  async function handleCreateParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setTitleInputTouched(true);
-    if (!editingTitleTarget || titleValidationError || isSavingTitle) return;
+    if (!isAdmin) return;
+    setNewNameTouched(true);
 
-    setIsSavingTitle(true);
-    setTitleError(null);
-    const cleanTitle = titleInputValue.trim();
+    if (newNameError || isCreating) {
+      return;
+    }
+
+    setIsCreating(true);
+    setActionError(null);
+    const cleanName = newPartyName.trim();
+    const categoryLabel = getCategoryLabel(activeCategory);
 
     try {
-      if (cleanTitle === editingTitleTarget.defaultTitle) {
-        await deleteGuildLeagueRosterTitle(editingTitleTarget.titleKey);
-      } else {
-        await upsertGuildLeagueRosterTitle(editingTitleTarget.titleKey, cleanTitle);
-      }
-      setEditingTitleTarget(null);
+      await createGuildLineupParty(activeCategory, cleanName);
+      setNewPartyName('');
+      setNewNameTouched(false);
       onNotify({
         type: 'success',
-        title: 'Judul berhasil diperbarui',
-        message: cleanTitle,
+        title: `Party raid ${categoryLabel} ditambahkan`,
+        message: cleanName,
       });
       await onRefresh();
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Gagal menyimpan judul. Silakan coba lagi.';
-      setTitleError(msg);
+        err instanceof Error ? err.message : 'Gagal menambahkan party raid baru. Silakan coba lagi.';
+      setActionError(msg);
+      onNotify({
+        type: 'error',
+        title: 'Gagal menambah party raid',
+        message: msg,
+      });
     } finally {
-      setIsSavingTitle(false);
+      setIsCreating(false);
     }
   }
 
-  async function handleResetDefaultTitle() {
-    if (!editingTitleTarget || isSavingTitle) return;
-    setIsSavingTitle(true);
-    setTitleError(null);
+  async function handleConfirmRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isAdmin) return;
+    setRenameTouched(true);
+    if (!renamingParty || renameValidationError || isRenaming) return;
+
+    setIsRenaming(true);
+    setRenameError(null);
+    const cleanName = renameValue.trim();
 
     try {
-      await deleteGuildLeagueRosterTitle(editingTitleTarget.titleKey);
-      const defaultTitle = editingTitleTarget.defaultTitle;
-      setEditingTitleTarget(null);
+      await renameGuildLineupParty(renamingParty, cleanName);
+      setRenamingParty(null);
       onNotify({
         type: 'success',
-        title: 'Judul dikembalikan ke default',
-        message: defaultTitle,
+        title: 'Nama party raid diperbarui',
+        message: cleanName,
       });
       await onRefresh();
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Gagal mereset judul. Silakan coba lagi.';
-      setTitleError(msg);
+        err instanceof Error ? err.message : 'Gagal mengubah nama party raid. Silakan coba lagi.';
+      setRenameError(msg);
     } finally {
-      setIsSavingTitle(false);
+      setIsRenaming(false);
     }
   }
 
-  function renderTeamCard(
-    divisionConfig: DivisionConfig,
-    teamNumber: number,
-    showDivisionBadge: boolean,
-  ) {
-    const divisionLabel = getDivisionLabel(divisionConfig);
-    const teamLabel = getTeamLabel(divisionConfig.id, teamNumber);
-    const teamFilledCount = slotNumbers.filter((slotNumber) => {
-      const slot = slotMap.get(makeSlotKey(divisionConfig.id, teamNumber, slotNumber));
+  async function handleConfirmDeleteParty() {
+    if (!isAdmin || !deletingParty || isDeletingParty) return;
+    setIsDeletingParty(true);
+    setDeletePartyError(null);
+    const deletedName = deletingParty.name;
+
+    try {
+      await deleteGuildLineupParty(deletingParty.id);
+      setDeletingParty(null);
+      onNotify({
+        type: 'success',
+        title: 'Party raid dihapus',
+        message: deletedName,
+      });
+      await onRefresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menghapus party raid. Silakan coba lagi.';
+      setDeletePartyError(msg);
+    } finally {
+      setIsDeletingParty(false);
+    }
+  }
+
+  async function handleClearSlot(slotKey: string) {
+    if (!isAdmin || clearingSlotKey) return;
+    setClearingSlotKey(slotKey);
+    setActionError(null);
+    try {
+      await clearGuildLineupPartySlot(slotKey);
+      await onRefresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengosongkan slot party raid. Silakan coba lagi.';
+      setActionError(msg);
+    } finally {
+      setClearingSlotKey(null);
+    }
+  }
+
+  function renderPartyCard(party: GuildLineupParty, showCategoryBadge: boolean) {
+    const categoryConfig = getCategoryConfig(party.category);
+    const filledCount = slotNumbers.filter((slotNumber) => {
+      const slot = slotMap.get(`${party.id}:${slotNumber}`);
       return slot && signupMap.has(slot.signup_id);
     }).length;
 
     return (
       <div
-        key={`${divisionConfig.id}-${teamNumber}`}
-        style={{ borderColor: divisionConfig.softBorder }}
-        className="bg-white rounded-2xl border shadow-xs overflow-hidden"
+        key={party.id}
+        style={{ borderColor: categoryConfig.softBorder }}
+        className="bg-white/80 backdrop-blur-md rounded-2xl border shadow-[0_8px_24px_rgb(15,23,42,0.05)] overflow-hidden"
       >
         <div
           style={{
-            backgroundColor: divisionConfig.softBg,
-            borderColor: divisionConfig.softBorder,
+            backgroundColor: categoryConfig.softBg,
+            borderColor: categoryConfig.softBorder,
           }}
-          className="px-4 sm:px-5 py-2.5 border-b flex items-center justify-between gap-2"
+          className="px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-2"
         >
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-            {showDivisionBadge ? (
-              <span
-                style={{
-                  backgroundColor: divisionConfig.color,
-                  color: divisionConfig.textColor,
-                }}
-                className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0 mr-0.5"
-              >
-                {getCategoryLabel(divisionConfig.category)} · {divisionLabel}
-              </span>
-            ) : (
-              <span
-                aria-hidden="true"
-                className="w-2.5 h-2.5 rounded-full shrink-0 mr-0.5"
-                style={{ backgroundColor: divisionConfig.color }}
-              />
-            )}
-            <h3 className="text-base font-bold text-slate-900 break-words min-w-0">
-              {teamLabel}
-            </h3>
-            {isAdmin && (
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {showCategoryBadge ? (
+                <span
+                  style={{
+                    backgroundColor: categoryConfig.color,
+                    color: categoryConfig.textColor,
+                  }}
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0"
+                >
+                  {categoryConfig.label}
+                </span>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: categoryConfig.color }}
+                />
+              )}
+              <h3 className="text-base font-bold text-slate-900 break-words min-w-0">
+                {party.name}
+              </h3>
+            </div>
+            <p className="text-xs font-medium text-slate-600 tabular-nums">
+              {filledCount}/{SLOTS_PER_TEAM} orang
+            </p>
+          </div>
+
+          {isAdmin && (
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() =>
-                  openTitleEditor({
-                    titleKey: makeTeamTitleKey(divisionConfig.id, teamNumber),
-                    defaultTitle: `Team ${teamNumber}`,
-                    currentTitle: teamLabel,
-                    kindLabel: `Judul ${divisionLabel} · Team ${teamNumber}`,
-                  })
-                }
-                aria-label={`Ubah judul ${teamLabel}`}
-                title="Ubah judul team"
-                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                onClick={() => {
+                  setRenamingParty(party);
+                  setRenameValue(party.name);
+                  setRenameTouched(false);
+                  setRenameError(null);
+                }}
+                aria-label={`Ubah nama ${party.name}`}
+                title="Ubah nama party raid"
+                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
               >
-                <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
+                <Pencil aria-hidden="true" className="w-4 h-4" />
               </button>
-            )}
-          </div>
-          <span className="text-xs sm:text-sm font-semibold text-slate-700 tabular-nums whitespace-nowrap shrink-0">
-            {teamFilledCount}/{SLOTS_PER_TEAM} orang
-          </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeletingParty(party);
+                  setDeletePartyError(null);
+                }}
+                aria-label={`Hapus ${party.name}`}
+                title="Hapus party raid"
+                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+              >
+                <Trash2 aria-hidden="true" className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <ul className="divide-y divide-slate-100">
           {slotNumbers.map((slotNumber) => {
-            const slotKey = makeSlotKey(divisionConfig.id, teamNumber, slotNumber);
+            const slotKey = `${party.id}:${slotNumber}`;
             const slot = slotMap.get(slotKey);
             const assignedMember = slot ? signupMap.get(slot.signup_id) : undefined;
             const isClearing = clearingSlotKey === slotKey;
@@ -424,13 +449,7 @@ export function TeamRosterTab({
                     disabled={Boolean(clearingSlotKey)}
                     onClick={() => {
                       setActionError(null);
-                      setPickerTarget({
-                        division: divisionConfig.id,
-                        divisionLabel,
-                        teamNumber,
-                        teamLabel,
-                        slotNumber,
-                      });
+                      setPickerTarget({ party, slotNumber });
                     }}
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-slate-300 text-sm text-slate-500 hover:text-[#3730A3] hover:border-[#3730A3]/50 hover:bg-indigo-50/40 transition-colors flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
                   >
@@ -508,13 +527,7 @@ export function TeamRosterTab({
                       disabled={isClearing}
                       onClick={() => {
                         setActionError(null);
-                        setPickerTarget({
-                          division: divisionConfig.id,
-                          divisionLabel,
-                          teamNumber,
-                          teamLabel,
-                          slotNumber,
-                        });
+                        setPickerTarget({ party, slotNumber });
                       }}
                       className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
                     >
@@ -527,7 +540,7 @@ export function TeamRosterTab({
                       onClick={() => {
                         void handleClearSlot(slotKey);
                       }}
-                      aria-label={`Keluarkan ${assignedMember.nickname} dari ${divisionLabel} ${teamLabel} Slot ${slotNumber}`}
+                      aria-label={`Keluarkan ${assignedMember.nickname} dari ${party.name} Slot ${slotNumber}`}
                       title="Keluarkan dari slot"
                       className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
                     >
@@ -551,24 +564,6 @@ export function TeamRosterTab({
     );
   }
 
-  async function handleClearSlot(slotKey: string) {
-    if (clearingSlotKey) return;
-    setClearingSlotKey(slotKey);
-    setActionError(null);
-    try {
-      await clearGuildLeagueTeamSlot(slotKey);
-      await onRefresh();
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengosongkan slot team. Silakan coba lagi.';
-      setActionError(msg);
-    } finally {
-      setClearingSlotKey(null);
-    }
-  }
-
   return (
     <section aria-labelledby="roster-heading" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -578,8 +573,8 @@ export function TeamRosterTab({
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
             {isAdmin
-              ? `Pilih anggota dari Daftar Anggota untuk mengisi tiap team (${TEAMS_PER_DIVISION} team × ${SLOTS_PER_TEAM} orang).`
-              : `Susunan team guild (${TEAMS_PER_DIVISION} team × ${SLOTS_PER_TEAM} orang).`}
+              ? `Buat party raid pada Guild League, Siege, maupun Polarity, beri nama, dan isi ${SLOTS_PER_TEAM} anggota.`
+              : `Susunan party raid guild (${SLOTS_PER_TEAM} anggota per party raid).`}
           </p>
         </div>
 
@@ -597,7 +592,7 @@ export function TeamRosterTab({
 
           <button
             type="button"
-            onClick={() => downloadTeamRosterCsv(signups, teamSlots, rosterTitles)}
+            onClick={() => downloadTeamRosterCsv(parties, partySlots, signups)}
             disabled={isLoading || totalAssignedCount === 0}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98] transition-all duration-150 inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -634,8 +629,8 @@ export function TeamRosterTab({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nick in-game di semua lineup..."
-            aria-label="Cari nick in-game di lineup"
+            placeholder="Cari nick in-game atau nama party raid di semua lineup..."
+            aria-label="Cari nick in-game atau nama party raid di lineup"
             className={`w-full min-h-[44px] pl-10 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-900 placeholder:text-slate-400 shadow-xs transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
               searchQuery ? 'pr-11' : 'pr-3.5'
             }`}
@@ -654,8 +649,8 @@ export function TeamRosterTab({
         {trimmedQuery && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <p className="text-xs text-slate-600 tabular-nums">
-              {searchResults.matchedTeams.length > 0
-                ? `Ditemukan ${searchResults.matchedSlotCount} kecocokan di ${searchResults.matchedTeams.length} team (semua kategori)`
+              {searchResults.matchedParties.length > 0
+                ? `Ditemukan ${searchResults.matchedParties.length} party raid (${searchResults.matchedSlotCount} kecocokan nick)`
                 : `Tidak ditemukan "${searchQuery.trim()}" di lineup`}
             </p>
             <button
@@ -670,15 +665,16 @@ export function TeamRosterTab({
       </div>
 
       {!trimmedQuery && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div
             role="tablist"
             aria-label="Kategori Lineup"
-            className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs"
+            className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_24px_rgb(15,23,42,0.05)]"
           >
             {LINEUP_CATEGORIES.map((category) => {
               const isSelected = category.id === activeCategory;
               const filled = categoryCounts.get(category.id) ?? 0;
+              const CategoryIcon = CATEGORY_ICONS[category.id];
 
               return (
                 <button
@@ -687,96 +683,97 @@ export function TeamRosterTab({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => handleSelectCategory(category.id)}
-                  className={`relative min-h-[44px] px-2 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-1 ${
-                    isSelected
-                      ? 'text-white'
-                      : 'text-slate-700 hover:text-[#3730A3] hover:bg-slate-50'
+                  style={!isSelected ? { color: '#334155' } : undefined}
+                  className={`relative min-h-[64px] sm:min-h-[68px] px-2 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-1 ${
+                    isSelected ? 'text-white' : 'hover:bg-slate-50'
                   }`}
                 >
                   {isSelected && (
                     <motion.span
                       layoutId="active-lineup-category-bg"
+                      initial={false}
+                      animate={{ backgroundColor: category.color }}
                       transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                      className="absolute inset-0 rounded-xl bg-[#3730A3] shadow-xs"
+                      className="absolute inset-0 rounded-xl shadow-xs"
                     />
                   )}
-                  <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0">
-                    <span className="truncate">{category.label}</span>
-                    <span
-                      className={`text-[11px] sm:text-xs font-semibold tabular-nums shrink-0 ${
-                        isSelected ? 'text-indigo-100' : 'text-slate-500'
-                      }`}
-                    >
-                      ({filled})
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div
-            role="tablist"
-            aria-label={`Pilih divisi ${getCategoryLabel(activeCategory)}`}
-            className={`grid gap-2 ${
-              categoryDivisions.length === 4
-                ? 'grid-cols-2 sm:grid-cols-4'
-                : 'grid-cols-2 sm:grid-cols-3'
-            }`}
-          >
-            {categoryDivisions.map((division) => {
-              const isSelected = division.id === currentDivisionConfig.id;
-              const filled = divisionCounts.get(division.id) ?? 0;
-
-              return (
-                <button
-                  key={division.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setSelectedDivision(division.id);
-                    setActionError(null);
-                  }}
-                  style={
-                    isSelected
-                      ? {
-                          backgroundColor: division.color,
-                          borderColor: division.color,
-                          color: division.textColor,
-                        }
-                      : {
-                          backgroundColor: division.softBg,
-                          borderColor: division.softBorder,
-                        }
-                  }
-                  className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-left transition-all duration-150 flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-1 ${
-                    isSelected ? 'shadow-xs' : 'text-slate-900 hover:brightness-[0.98]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
+                  <span className="relative z-10 flex flex-col items-center justify-center gap-1 min-w-0 max-w-full">
+                    <CategoryIcon
                       aria-hidden="true"
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 border ${
-                        isSelected
-                          ? division.textColor === '#FFFFFF'
-                            ? 'border-white/75'
-                            : 'border-slate-900/35'
-                          : 'border-black/10'
-                      }`}
-                      style={{ backgroundColor: division.color }}
+                      className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 transition-colors"
+                      style={!isSelected ? { color: category.color } : undefined}
                     />
-                    <span className="text-xs sm:text-sm font-semibold truncate">
-                      {getDivisionLabel(division)}
+                    <span className="flex items-center justify-center gap-1 min-w-0 max-w-full">
+                      <span className="truncate">{category.label}</span>
+                      <span
+                        className={`text-[11px] sm:text-xs font-semibold tabular-nums shrink-0 ${
+                          isSelected ? 'text-white/85' : 'text-slate-500'
+                        }`}
+                      >
+                        ({filled})
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-xs font-semibold tabular-nums shrink-0 opacity-85">
-                    {filled}/{maxSlotsPerDivision}
                   </span>
                 </button>
               );
             })}
           </div>
+
+          {isAdmin && (
+            <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_24px_rgb(15,23,42,0.05)] p-4 sm:p-5">
+              <form onSubmit={handleCreateParty} noValidate className="space-y-2">
+                <label
+                  htmlFor="new-lineup-party-name-input"
+                  className="block text-sm font-semibold text-slate-800"
+                >
+                  Tambah Party Raid Baru ({activeCategoryConfig.label})
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    id="new-lineup-party-name-input"
+                    type="text"
+                    maxLength={32}
+                    value={newPartyName}
+                    disabled={isCreating}
+                    placeholder={activeCategoryConfig.placeholder}
+                    aria-invalid={Boolean(newNameTouched && newNameError)}
+                    onChange={(e) => {
+                      setNewPartyName(e.target.value);
+                      if (actionError) setActionError(null);
+                    }}
+                    onBlur={() => setNewNameTouched(true)}
+                    className={`flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl border bg-white text-base text-slate-900 placeholder:text-slate-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-60 ${
+                      newNameTouched && newNameError
+                        ? 'border-red-400 focus-visible:border-red-500'
+                        : 'border-slate-300 hover:border-slate-400'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={Boolean(newNameError) || isCreating}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm sm:text-base font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
+                  >
+                    {isCreating ? (
+                      <>
+                        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                        <span>Menambahkan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus aria-hidden="true" className="w-4 h-4" />
+                        <span>Tambah Party</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {newNameTouched && newNameError && (
+                  <p className="text-xs font-medium text-red-600" role="alert">
+                    {newNameError}
+                  </p>
+                )}
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -790,65 +787,22 @@ export function TeamRosterTab({
         </div>
       )}
 
-      {!trimmedQuery && (
-        <div
-          style={{
-            backgroundColor: currentDivisionConfig.softBg,
-            borderColor: currentDivisionConfig.softBorder,
-          }}
-          className="rounded-2xl border px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm"
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              style={{
-                backgroundColor: currentDivisionConfig.color,
-                color: currentDivisionConfig.textColor,
-              }}
-              className="inline-flex items-center px-3 py-1 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap truncate max-w-[220px] sm:max-w-xs"
-            >
-              {getDivisionLabel(currentDivisionConfig)}
-            </span>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() =>
-                  openTitleEditor({
-                    titleKey: makeDivisionTitleKey(currentDivisionConfig.id),
-                    defaultTitle: currentDivisionConfig.label,
-                    currentTitle: getDivisionLabel(currentDivisionConfig),
-                    kindLabel: `Judul Divisi (${currentDivisionConfig.label})`,
-                  })
-                }
-                aria-label={`Ubah judul divisi ${getDivisionLabel(currentDivisionConfig)}`}
-                title="Ubah judul divisi"
-                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-600 hover:text-[#3730A3] hover:bg-white/80 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-              >
-                <Pencil aria-hidden="true" className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          <span className="text-slate-700 font-medium tabular-nums">
-            {currentDivisionCount} / {maxSlotsPerDivision} slot terisi · {signups.length} anggota
-            tersedia
-          </span>
-        </div>
-      )}
-
-      {isLoading && teamSlots.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-12 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+      {isLoading && parties.length === 0 ? (
+        <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 px-5 py-12 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-slate-400" />
           <span>Memuat lineup...</span>
         </div>
       ) : trimmedQuery ? (
-        searchResults.matchedTeams.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 px-5 py-10 text-center text-sm text-slate-500 space-y-3">
+        searchResults.matchedParties.length === 0 ? (
+          <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 px-5 py-10 text-center text-sm text-slate-500 space-y-3">
             <p>
-              Tidak ada anggota dengan nama &ldquo;{searchQuery.trim()}&rdquo; di lineup.
+              Tidak ada anggota atau party raid dengan nama &ldquo;{searchQuery.trim()}&rdquo; di
+              lineup.
             </p>
             {unassignedMatches.length > 0 && (
-              <div className="max-w-md mx-auto rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-left space-y-1.5">
+              <div className="max-w-md mx-auto rounded-xl bg-slate-50/80 border border-slate-200 px-4 py-3 text-left space-y-1.5">
                 <p className="text-xs font-semibold text-slate-700">
-                  Terdaftar di Daftar Anggota namun belum masuk team:
+                  Terdaftar di Daftar Anggota namun belum masuk party raid:
                 </p>
                 <ul className="space-y-1">
                   {unassignedMatches.map((member) => {
@@ -886,15 +840,13 @@ export function TeamRosterTab({
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-            {searchResults.matchedTeams.map(({ division, teamNumber }) =>
-              renderTeamCard(division, teamNumber, true),
-            )}
+            {searchResults.matchedParties.map((party) => renderPartyCard(party, true))}
           </div>
         )
       ) : (
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${activeCategory}:${currentDivisionConfig.id}`}
+            key={activeCategory}
             initial={{ opacity: 0, y: 8 }}
             animate={{
               opacity: 1,
@@ -906,10 +858,17 @@ export function TeamRosterTab({
               y: -4,
               transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
             }}
-            className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start"
           >
-            {teamNumbers.map((teamNumber) =>
-              renderTeamCard(currentDivisionConfig, teamNumber, false),
+            {categoryParties.length === 0 ? (
+              <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 px-5 py-12 text-center text-sm text-slate-500">
+                {isAdmin
+                  ? `Belum ada party raid di kategori ${activeCategoryConfig.label}. Tambahkan nama party raid di atas untuk mulai menyusun ${SLOTS_PER_TEAM} anggota.`
+                  : `Belum ada party raid di kategori ${activeCategoryConfig.label} yang disusun oleh Admin.`}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                {categoryParties.map((party) => renderPartyCard(party, false))}
+              </div>
             )}
           </motion.div>
         </AnimatePresence>
@@ -917,21 +876,12 @@ export function TeamRosterTab({
 
       {isAdmin && pickerTarget && (
         <MemberPickerModal
-          division={pickerTarget.division}
-          divisionLabel={pickerTarget.divisionLabel}
-          teamNumber={pickerTarget.teamNumber}
-          teamLabel={pickerTarget.teamLabel}
+          party={pickerTarget.party}
           slotNumber={pickerTarget.slotNumber}
-          currentSlot={slotMap.get(
-            makeSlotKey(
-              pickerTarget.division,
-              pickerTarget.teamNumber,
-              pickerTarget.slotNumber,
-            ),
-          )}
+          currentSlot={slotMap.get(`${pickerTarget.party.id}:${pickerTarget.slotNumber}`)}
           signups={signups}
-          allSlots={teamSlots}
-          rosterTitles={rosterTitles}
+          parties={parties}
+          allSlots={partySlots}
           leaveBySignupId={leaveBySignupId}
           onClose={() => setPickerTarget(null)}
           onSaved={async () => {
@@ -941,33 +891,33 @@ export function TeamRosterTab({
         />
       )}
 
-      {isAdmin && editingTitleTarget && (
+      {isAdmin && renamingParty && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
           onClick={() => {
-            if (!isSavingTitle) setEditingTitleTarget(null);
+            if (!isRenaming) setRenamingParty(null);
           }}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-roster-title-heading"
+            aria-labelledby="rename-lineup-party-title"
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6"
           >
             <div className="flex items-center justify-between gap-3 mb-4">
               <div>
-                <h3 id="edit-roster-title-heading" className="text-lg font-bold text-slate-900">
-                  Ubah Judul
+                <h3 id="rename-lineup-party-title" className="text-lg font-bold text-slate-900">
+                  Ubah Nama Party Raid
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  {editingTitleTarget.kindLabel}
+                  Kategori {getCategoryLabel(renamingParty.category)}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingTitleTarget(null)}
-                disabled={isSavingTitle}
+                onClick={() => setRenamingParty(null)}
+                disabled={isRenaming}
                 aria-label="Tutup"
                 className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
               >
@@ -975,75 +925,60 @@ export function TeamRosterTab({
               </button>
             </div>
 
-            <form onSubmit={handleSaveTitle} noValidate className="space-y-4">
+            <form onSubmit={handleConfirmRename} noValidate className="space-y-4">
               <div>
                 <label
-                  htmlFor="edit-roster-title-input"
+                  htmlFor="rename-lineup-party-input"
                   className="block text-sm font-semibold text-slate-800 mb-1.5"
                 >
-                  Judul Baru
+                  Nama Party Raid
                 </label>
                 <input
-                  id="edit-roster-title-input"
+                  id="rename-lineup-party-input"
                   type="text"
                   maxLength={32}
                   autoFocus
-                  value={titleInputValue}
-                  disabled={isSavingTitle}
-                  placeholder={editingTitleTarget.defaultTitle}
+                  value={renameValue}
+                  disabled={isRenaming}
                   onChange={(e) => {
-                    setTitleInputValue(e.target.value);
-                    if (titleError) setTitleError(null);
+                    setRenameValue(e.target.value);
+                    if (renameError) setRenameError(null);
                   }}
-                  onBlur={() => setTitleInputTouched(true)}
+                  onBlur={() => setRenameTouched(true)}
                   className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
                 />
-                {titleInputTouched && titleValidationError && (
+                {renameTouched && renameValidationError && (
                   <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
-                    {titleValidationError}
+                    {renameValidationError}
                   </p>
                 )}
               </div>
 
-              {titleError && (
+              {renameError && (
                 <div
                   role="alert"
                   className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-medium text-red-900 flex items-start gap-2.5"
                 >
                   <AlertCircle aria-hidden="true" className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-                  <span>{titleError}</span>
+                  <span>{renameError}</span>
                 </div>
-              )}
-
-              {editingTitleTarget.currentTitle !== editingTitleTarget.defaultTitle && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleResetDefaultTitle();
-                  }}
-                  disabled={isSavingTitle}
-                  className="min-h-[44px] w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
-                >
-                  <RotateCcw aria-hidden="true" className="w-4 h-4" />
-                  <span>Kembalikan ke &ldquo;{editingTitleTarget.defaultTitle}&rdquo;</span>
-                </button>
               )}
 
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setEditingTitleTarget(null)}
-                  disabled={isSavingTitle}
+                  onClick={() => setRenamingParty(null)}
+                  disabled={isRenaming}
                   className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={Boolean(titleValidationError) || isSavingTitle}
+                  disabled={Boolean(renameValidationError) || isRenaming}
                   className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:bg-slate-200 disabled:text-slate-500"
                 >
-                  {isSavingTitle ? (
+                  {isRenaming ? (
                     <>
                       <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
                       <span>Menyimpan...</span>
@@ -1057,6 +992,84 @@ export function TeamRosterTab({
           </div>
         </div>
       )}
+
+      {isAdmin && deletingParty && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+          onClick={() => {
+            if (!isDeletingParty) setDeletingParty(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-lineup-party-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 id="delete-lineup-party-title" className="text-lg font-bold text-slate-900">
+                Hapus Party Raid?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeletingParty(null)}
+                disabled={isDeletingParty}
+                aria-label="Tutup"
+                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
+              >
+                <X aria-hidden="true" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm sm:text-base text-slate-600">
+              Party raid{' '}
+              <span className="font-semibold text-slate-900 break-words">
+                {deletingParty.name}
+              </span>{' '}
+              ({getCategoryLabel(deletingParty.category)}) beserta susunan {SLOTS_PER_TEAM} slot
+              anggotanya akan dihapus dari Lineup.
+            </p>
+
+            {deletePartyError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-medium text-red-900 flex items-start gap-2.5"
+              >
+                <AlertCircle aria-hidden="true" className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                <span>{deletePartyError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeletingParty(null)}
+                disabled={isDeletingParty}
+                className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteParty}
+                disabled={isDeletingParty}
+                className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-60"
+              >
+                {isDeletingParty ? (
+                  <>
+                    <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                    <span>Menghapus...</span>
+                  </>
+                ) : (
+                  <span>Ya, Hapus</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isAdmin && isPublishModalOpen && (
         <PublishLineupModal
           onClose={() => setIsPublishModalOpen(false)}

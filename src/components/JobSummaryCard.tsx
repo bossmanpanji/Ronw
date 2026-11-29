@@ -53,8 +53,8 @@ export function JobSummaryCard({ signups, isLoading }: JobSummaryCardProps) {
 
   return (
     <section aria-labelledby="job-summary-heading">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200/70 bg-white/40 flex flex-wrap items-center justify-between gap-2">
           <h2 id="job-summary-heading" className="text-base sm:text-lg font-bold text-slate-900">
             Ringkasan Komposisi Job
           </h2>
