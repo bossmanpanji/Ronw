@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Download,
+  GripVertical,
   Loader2,
   Pencil,
   RefreshCw,
@@ -12,8 +13,11 @@ import {
   X,
 } from 'lucide-react';
 import { getJobByName } from '../constants/jobs';
+import { useTouchDrag } from '../hooks/useTouchDrag';
+import { saveMemberOrder } from '../lib/supabase';
 import type { AuthUser, GuildEventLeave, GuildLeagueSignup } from '../types/signup';
 import { downloadSignupsCsv } from '../utils/csv';
+import { reorderList } from '../utils/order';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { EditMemberModal } from './EditMemberModal';
 import {
@@ -21,6 +25,7 @@ import {
   JobFilterDropdown,
   type JobFilterValue,
 } from './JobFilterDropdown';
+import type { ToastData } from './Toast';
 
 interface SignupListProps {
   currentUser: AuthUser;
@@ -31,7 +36,9 @@ interface SignupListProps {
   isLoading: boolean;
   error: string | null;
   onRefresh: () => Promise<void> | void;
+  onOrderChanged?: (orderedIds: string[]) => void;
   onCurrentUserUpdated: (nextUser: AuthUser) => void;
+  onNotify?: (toast: Omit<ToastData, 'id'>) => void;
 }
 
 export function SignupList({
@@ -43,17 +50,93 @@ export function SignupList({
   isLoading,
   error,
   onRefresh,
+  onOrderChanged,
   onCurrentUserUpdated,
+  onNotify,
 }: SignupListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [jobFilter, setJobFilter] = useState<JobFilterValue>({ kind: 'all' });
   const [editingMember, setEditingMember] = useState<GuildLeagueSignup | null>(null);
   const [deletingMember, setDeletingMember] = useState<GuildLeagueSignup | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [draggingMemberId, setDraggingMemberId] = useState<string | null>(null);
+  const [dropTargetMemberId, setDropTargetMemberId] = useState<string | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
 
   const isAdmin = currentUser.role === 'admin';
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const hasActiveFilter = Boolean(trimmedQuery) || jobFilter.kind !== 'all';
+  const canReorder = isAdmin && !hasActiveFilter && !isSavingOrder && signups.length > 1;
+
+  async function handleReorderMembers(sourceId: string, targetId: string) {
+    if (!isAdmin || hasActiveFilter || sourceId === targetId || isSavingOrder) return;
+
+    const fromIndex = signups.findIndex((m) => m.id === sourceId);
+    const toIndex = signups.findIndex((m) => m.id === targetId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+
+    const reordered = reorderList(signups, fromIndex, toIndex);
+    const orderedIds = reordered.map((m) => m.id);
+
+    onOrderChanged?.(orderedIds);
+    setIsSavingOrder(true);
+    try {
+      await saveMemberOrder(orderedIds);
+      onNotify?.({
+        type: 'success',
+        title: 'Urutan anggota diperbarui',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menyimpan urutan daftar anggota.';
+      onNotify?.({
+        type: 'error',
+        title: 'Gagal menyimpan urutan',
+        message: msg,
+      });
+      await onRefresh();
+    } finally {
+      setIsSavingOrder(false);
+    }
+  }
+
+  const { touchDrag, startTouchDrag } = useTouchDrag<string>((sourceId, targetId) => {
+    void handleReorderMembers(sourceId, targetId);
+  });
+
+  function handleRowDragStart(event: DragEvent<HTMLLIElement>, memberId: string) {
+    if (!canReorder) {
+      event.preventDefault();
+      return;
+    }
+    setDraggingMemberId(memberId);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', memberId);
+  }
+
+  function handleRowDragOver(event: DragEvent<HTMLLIElement>, memberId: string) {
+    if (!canReorder || !draggingMemberId || draggingMemberId === memberId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (dropTargetMemberId !== memberId) {
+      setDropTargetMemberId(memberId);
+    }
+  }
+
+  function handleRowDrop(event: DragEvent<HTMLLIElement>, targetId: string) {
+    event.preventDefault();
+    const sourceId = draggingMemberId || event.dataTransfer.getData('text/plain');
+    setDraggingMemberId(null);
+    setDropTargetMemberId(null);
+    if (sourceId && sourceId !== targetId) {
+      void handleReorderMembers(sourceId, targetId);
+    }
+  }
+
+  function handleRowDragEnd() {
+    setDraggingMemberId(null);
+    setDropTargetMemberId(null);
+  }
 
   const filteredEntries = useMemo(() => {
     const indexed = signups.map((member, idx) => ({
@@ -153,6 +236,17 @@ export function SignupList({
             <p className="text-xs text-slate-500 tabular-nums px-1">
               Menampilkan {filteredEntries.length} dari {signups.length} anggota
               {jobFilter.kind !== 'all' ? ` · ${getJobFilterLabel(jobFilter)}` : ''}
+              {isAdmin ? ' · Reset filter untuk drag & drop urutan' : ''}
+            </p>
+          )}
+          {!hasActiveFilter && isAdmin && signups.length > 1 && (
+            <p className="text-xs text-slate-500 px-1 flex items-center gap-1.5">
+              <GripVertical aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>
+                {isSavingOrder
+                  ? 'Menyimpan urutan daftar anggota...'
+                  : 'Seret anggota untuk mengubah urutan daftar anggota.'}
+              </span>
             </p>
           )}
         </div>
@@ -217,14 +311,45 @@ export function SignupList({
               const canEdit = isAdmin || isSelf;
               const canDelete = isAdmin;
 
+              const isDragging =
+                draggingMemberId === member.id || touchDrag?.payload === member.id;
+              const isDropTarget =
+                (dropTargetMemberId === member.id && draggingMemberId !== member.id) ||
+                (touchDrag?.overDropId === member.id && touchDrag?.payload !== member.id);
+
               return (
                 <li
                   key={member.id}
-                  className={`px-4 sm:px-5 py-3 min-h-[56px] flex items-center justify-between gap-2 sm:gap-3 ${
-                    isSelf ? 'bg-indigo-50/40' : ''
-                  }`}
+                  data-dnd-type={canReorder ? 'member-row' : undefined}
+                  data-dnd-id={canReorder ? member.id : undefined}
+                  draggable={canReorder}
+                  onDragStart={(e) => handleRowDragStart(e, member.id)}
+                  onDragOver={(e) => handleRowDragOver(e, member.id)}
+                  onDragLeave={() => {
+                    if (dropTargetMemberId === member.id) setDropTargetMemberId(null);
+                  }}
+                  onDrop={(e) => handleRowDrop(e, member.id)}
+                  onDragEnd={handleRowDragEnd}
+                  className={`px-4 sm:px-5 py-3 min-h-[56px] flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
+                    isDragging ? 'opacity-45 bg-slate-100/80' : isSelf ? 'bg-indigo-50/40' : ''
+                  } ${isDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''}`}
                 >
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                    {isAdmin && !hasActiveFilter && signups.length > 1 && (
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        aria-label={`Seret untuk mengurutkan ${member.nickname}`}
+                        title="Seret untuk mengubah urutan"
+                        onTouchStart={(e) => {
+                          if (!canReorder) return;
+                          startTouchDrag(e, member.id, member.nickname, 'member-row');
+                        }}
+                        className="touch-none cursor-grab active:cursor-grabbing p-1 -ml-1.5 rounded-lg text-slate-400 hover:text-[#3730A3] hover:bg-slate-100/80 shrink-0"
+                      >
+                        <GripVertical aria-hidden="true" className="w-4 h-4" />
+                      </span>
+                    )}
                     <span className="text-xs font-medium text-slate-400 tabular-nums w-6 shrink-0">
                       {orderNumber}.
                     </span>
@@ -352,6 +477,21 @@ export function SignupList({
             await onRefresh();
           }}
         />
+      )}
+
+      {touchDrag && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: touchDrag.x,
+            top: touchDrag.y,
+            transform: 'translate(-50%, -125%)',
+          }}
+          className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+          <span>{touchDrag.label}</span>
+        </div>
       )}
     </section>
   );

@@ -26,6 +26,9 @@ const LEAVE_SETTING_PREFIX = 'leave:';
 const LINEUP_PARTY_PREFIX = 'lineup_party:';
 const LINEUP_SLOT_PREFIX = 'lineup_slot:';
 const USER_AVATAR_PREFIX = 'user_avatar:';
+const MEMBER_ORDER_KEY = 'member_order';
+const LINEUP_PARTY_ORDER_PREFIX = 'lineup_party_order:';
+const FIXED_PARTY_ORDER_KEY = 'fixed_party_order';
 
 let clientInstance: SupabaseClient | null = null;
 
@@ -1198,3 +1201,144 @@ export async function cleanupExpiredGuildEventLeaves(activeEventKey: string): Pr
     await client.from(SETTINGS_TABLE).delete().in('setting_key', expiredKeys);
   }
 }
+
+function parseIdArraySetting(rawValue: unknown): string[] {
+  if (typeof rawValue !== 'string') return [];
+  try {
+    const parsed = JSON.parse(rawValue) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMemberOrder(): Promise<string[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_value')
+    .eq('setting_key', MEMBER_ORDER_KEY)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal memuat urutan anggota.'));
+  }
+
+  return parseIdArraySetting((data as { setting_value?: unknown } | null)?.setting_value);
+}
+
+export async function saveMemberOrder(orderedIds: string[]): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: MEMBER_ORDER_KEY,
+      setting_value: JSON.stringify(orderedIds),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menyimpan urutan daftar anggota. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function fetchGuildLineupPartyOrders(): Promise<Record<string, string[]>> {
+  const client = getSupabaseClient();
+  if (!client) return {};
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_key, setting_value')
+    .like('setting_key', `${LINEUP_PARTY_ORDER_PREFIX}%`);
+
+  if (error) {
+    if (isMissingTableError(error)) return {};
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal memuat urutan party lineup.'));
+  }
+
+  const orders: Record<string, string[]> = {};
+  for (const row of (data ?? []) as { setting_key?: unknown; setting_value?: unknown }[]) {
+    if (typeof row.setting_key !== 'string') continue;
+    const category = row.setting_key.slice(LINEUP_PARTY_ORDER_PREFIX.length);
+    if (!isLineupCategoryId(category)) continue;
+    orders[category] = parseIdArraySetting(row.setting_value);
+  }
+  return orders;
+}
+
+export async function saveGuildLineupPartyOrder(
+  category: LineupCategoryId,
+  orderedPartyIds: string[],
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: `${LINEUP_PARTY_ORDER_PREFIX}${category}`,
+      setting_value: JSON.stringify(orderedPartyIds),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menyimpan urutan party lineup. Silakan coba lagi.'),
+    );
+  }
+}
+
+export async function fetchFixedPartyOrder(): Promise<string[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from(SETTINGS_TABLE)
+    .select('setting_value')
+    .eq('setting_key', FIXED_PARTY_ORDER_KEY)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(toFriendlyErrorMessage(error, 'Gagal memuat urutan party tetap.'));
+  }
+
+  return parseIdArraySetting((data as { setting_value?: unknown } | null)?.setting_value);
+}
+
+export async function saveFixedPartyOrder(orderedPartyIds: string[]): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error(getMissingConfigMessage() ?? 'Konfigurasi Supabase belum lengkap.');
+  }
+
+  const { error } = await client.from(SETTINGS_TABLE).upsert(
+    {
+      setting_key: FIXED_PARTY_ORDER_KEY,
+      setting_value: JSON.stringify(orderedPartyIds),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'setting_key' },
+  );
+
+  if (error) {
+    throw new Error(
+      toFriendlyErrorMessage(error, 'Gagal menyimpan urutan party tetap. Silakan coba lagi.'),
+    );
+  }
+}
+

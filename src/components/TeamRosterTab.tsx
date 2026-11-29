@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
   Castle,
   Download,
+  GripVertical,
   Loader2,
   Megaphone,
   Pencil,
@@ -23,11 +24,14 @@ import {
   SLOTS_PER_TEAM,
   type LineupCategoryId,
 } from '../constants/teams';
+import { useTouchDrag } from '../hooks/useTouchDrag';
 import {
   clearGuildLineupPartySlot,
   createGuildLineupParty,
   deleteGuildLineupParty,
   renameGuildLineupParty,
+  saveGuildLineupPartyOrder,
+  upsertGuildLineupPartySlot,
 } from '../lib/supabase';
 import type {
   GuildEventLeave,
@@ -36,6 +40,7 @@ import type {
   GuildLineupPartySlot,
 } from '../types/signup';
 import { downloadTeamRosterCsv } from '../utils/csv';
+import { reorderList } from '../utils/order';
 import { MemberPickerModal } from './MemberPickerModal';
 import { PublishLineupModal } from './PublishLineupModal';
 import type { ToastData } from './Toast';
@@ -49,8 +54,23 @@ interface TeamRosterTabProps {
   isLoading: boolean;
   error: string | null;
   onRefresh: () => Promise<void> | void;
+  onPartyOrderChanged?: (category: LineupCategoryId, orderedPartyIds: string[]) => void;
   onNotify: (toast: Omit<ToastData, 'id'>) => void;
 }
+
+type LineupDragPayload =
+  | {
+      kind: 'slot';
+      partyId: string;
+      slotNumber: number;
+      slotKey: string;
+      signupId: string;
+    }
+  | {
+      kind: 'party';
+      partyId: string;
+      category: LineupCategoryId;
+    };
 
 const CATEGORY_ICONS: Record<LineupCategoryId, typeof Trophy> = {
   'guild-league': Trophy,
@@ -81,6 +101,7 @@ export function TeamRosterTab({
   isLoading,
   error,
   onRefresh,
+  onPartyOrderChanged,
   onNotify,
 }: TeamRosterTabProps) {
   const [activeCategory, setActiveCategory] = useState<LineupCategoryId>('guild-league');
@@ -108,6 +129,11 @@ export function TeamRosterTab({
   const [clearingSlotKey, setClearingSlotKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
+
+  const [activeDrag, setActiveDrag] = useState<LineupDragPayload | null>(null);
+  const [dropSlotKey, setDropSlotKey] = useState<string | null>(null);
+  const [dropPartyId, setDropPartyId] = useState<string | null>(null);
+  const [isSavingDnd, setIsSavingDnd] = useState(false);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const activeCategoryConfig = getCategoryConfig(activeCategory);
@@ -341,27 +367,278 @@ export function TeamRosterTab({
     }
   }
 
+  async function handleDropSlot(
+    source: Extract<LineupDragPayload, { kind: 'slot' }>,
+    targetParty: GuildLineupParty,
+    targetSlotNumber: number,
+  ) {
+    if (!isAdmin || isSavingDnd) return;
+    const targetSlotKey = `${targetParty.id}:${targetSlotNumber}`;
+    if (source.slotKey === targetSlotKey) return;
+
+    const sourceParty = partyMap.get(source.partyId);
+    if (!sourceParty) return;
+
+    const targetSlot = slotMap.get(targetSlotKey);
+    const targetMember = targetSlot ? signupMap.get(targetSlot.signup_id) : undefined;
+    const sourceMember = signupMap.get(source.signupId);
+    if (!sourceMember) return;
+
+    if (sourceParty.category !== targetParty.category) {
+      const duplicateInTarget = partySlots.find((slot) => {
+        const p = partyMap.get(slot.party_id);
+        return (
+          p?.category === targetParty.category &&
+          slot.signup_id === source.signupId &&
+          slot.slot_key !== targetSlotKey
+        );
+      });
+      if (duplicateInTarget) {
+        onNotify({
+          type: 'error',
+          title: 'Tidak dapat memindah anggota',
+          message: `${sourceMember.nickname} sudah terisi di kategori ${getCategoryLabel(targetParty.category)}.`,
+        });
+        return;
+      }
+
+      if (targetMember) {
+        const duplicateInSource = partySlots.find((slot) => {
+          const p = partyMap.get(slot.party_id);
+          return (
+            p?.category === sourceParty.category &&
+            slot.signup_id === targetMember.id &&
+            slot.slot_key !== source.slotKey
+          );
+        });
+        if (duplicateInSource) {
+          onNotify({
+            type: 'error',
+            title: 'Tidak dapat menukar anggota',
+            message: `${targetMember.nickname} sudah terisi di kategori ${getCategoryLabel(sourceParty.category)}.`,
+          });
+          return;
+        }
+      }
+    }
+
+    setIsSavingDnd(true);
+    setActionError(null);
+    try {
+      if (targetMember) {
+        await Promise.all([
+          upsertGuildLineupPartySlot({
+            partyId: targetParty.id,
+            slotNumber: targetSlotNumber,
+            signupId: source.signupId,
+          }),
+          upsertGuildLineupPartySlot({
+            partyId: sourceParty.id,
+            slotNumber: source.slotNumber,
+            signupId: targetMember.id,
+          }),
+        ]);
+        onNotify({
+          type: 'success',
+          title: 'Posisi anggota ditukar',
+          message: `${sourceMember.nickname} ↔ ${targetMember.nickname}`,
+        });
+      } else {
+        await clearGuildLineupPartySlot(source.slotKey);
+        await upsertGuildLineupPartySlot({
+          partyId: targetParty.id,
+          slotNumber: targetSlotNumber,
+          signupId: source.signupId,
+        });
+        onNotify({
+          type: 'success',
+          title: 'Anggota dipindahkan',
+          message: `${sourceMember.nickname} → ${targetParty.name} (Slot ${targetSlotNumber})`,
+        });
+      }
+      await onRefresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal memindahkan posisi anggota di lineup.';
+      setActionError(msg);
+      onNotify({
+        type: 'error',
+        title: 'Gagal memindahkan anggota',
+        message: msg,
+      });
+    } finally {
+      setIsSavingDnd(false);
+    }
+  }
+
+  async function handleReorderParty(
+    source: Extract<LineupDragPayload, { kind: 'party' }>,
+    targetParty: GuildLineupParty,
+  ) {
+    if (!isAdmin || isSavingDnd || trimmedQuery) return;
+    if (source.partyId === targetParty.id || source.category !== targetParty.category) return;
+
+    const list = parties.filter((p) => p.category === source.category);
+    const fromIndex = list.findIndex((p) => p.id === source.partyId);
+    const toIndex = list.findIndex((p) => p.id === targetParty.id);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+
+    const reordered = reorderList(list, fromIndex, toIndex);
+    const orderedIds = reordered.map((p) => p.id);
+
+    onPartyOrderChanged?.(source.category, orderedIds);
+    setIsSavingDnd(true);
+    try {
+      await saveGuildLineupPartyOrder(source.category, orderedIds);
+      onNotify({
+        type: 'success',
+        title: 'Urutan party raid diperbarui',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menyimpan urutan party raid.';
+      onNotify({
+        type: 'error',
+        title: 'Gagal menyimpan urutan party',
+        message: msg,
+      });
+      await onRefresh();
+    } finally {
+      setIsSavingDnd(false);
+    }
+  }
+
+  const { touchDrag, startTouchDrag } = useTouchDrag<LineupDragPayload>((payload, targetDropId) => {
+    if (payload.kind === 'slot') {
+      const sepIndex = targetDropId.lastIndexOf(':');
+      if (sepIndex <= 0) return;
+      const partyId = targetDropId.slice(0, sepIndex);
+      const slotNumber = Number(targetDropId.slice(sepIndex + 1));
+      const targetParty = partyMap.get(partyId);
+      if (targetParty && Number.isFinite(slotNumber)) {
+        void handleDropSlot(payload, targetParty, slotNumber);
+      }
+      return;
+    }
+
+    const targetParty = partyMap.get(targetDropId);
+    if (targetParty) {
+      void handleReorderParty(payload, targetParty);
+    }
+  });
+
+  function clearDragState() {
+    setActiveDrag(null);
+    setDropSlotKey(null);
+    setDropPartyId(null);
+  }
+
+  function parseSlotDragPayload(event: DragEvent): LineupDragPayload | null {
+    if (activeDrag) return activeDrag;
+    try {
+      const raw = event.dataTransfer.getData('application/json');
+      if (!raw) return null;
+      return JSON.parse(raw) as LineupDragPayload;
+    } catch {
+      return null;
+    }
+  }
+
   function renderPartyCard(party: GuildLineupParty, showCategoryBadge: boolean) {
     const categoryConfig = getCategoryConfig(party.category);
     const filledCount = slotNumbers.filter((slotNumber) => {
       const slot = slotMap.get(`${party.id}:${slotNumber}`);
       return slot && signupMap.has(slot.signup_id);
     }).length;
+    const canDragParty = isAdmin && !trimmedQuery && !isSavingDnd && categoryParties.length > 1;
+    const isPartyDragging =
+      (activeDrag?.kind === 'party' && activeDrag.partyId === party.id) ||
+      (touchDrag?.payload.kind === 'party' && touchDrag.payload.partyId === party.id);
+    const isPartyDropTarget =
+      (dropPartyId === party.id &&
+        activeDrag?.kind === 'party' &&
+        activeDrag.partyId !== party.id) ||
+      (touchDrag?.overDropId === party.id &&
+        touchDrag.payload.kind === 'party' &&
+        touchDrag.payload.partyId !== party.id);
 
     return (
       <div
         key={party.id}
-        style={{ borderColor: categoryConfig.softBorder }}
-        className="bg-white/80 backdrop-blur-md rounded-2xl border shadow-[0_8px_24px_rgb(15,23,42,0.05)] overflow-hidden"
+        data-dnd-type={canDragParty ? 'lineup-party' : undefined}
+        data-dnd-id={canDragParty ? party.id : undefined}
+        onDragOver={(e) => {
+          if (!canDragParty || activeDrag?.kind !== 'party' || activeDrag.partyId === party.id) {
+            return;
+          }
+          if (activeDrag.category !== party.category) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dropPartyId !== party.id) setDropPartyId(party.id);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropPartyId === party.id) {
+            setDropPartyId(null);
+          }
+        }}
+        onDrop={(e) => {
+          const payload = parseSlotDragPayload(e);
+          if (!payload || payload.kind !== 'party') return;
+          e.preventDefault();
+          clearDragState();
+          void handleReorderParty(payload, party);
+        }}
+        style={{ borderColor: isPartyDropTarget ? '#3730A3' : categoryConfig.softBorder }}
+        className={`bg-white/80 backdrop-blur-md rounded-2xl border shadow-[0_8px_24px_rgb(15,23,42,0.05)] overflow-hidden transition-all ${
+          isPartyDragging ? 'opacity-50' : ''
+        } ${isPartyDropTarget ? 'ring-2 ring-[#3730A3] shadow-lg' : ''}`}
       >
         <div
+          draggable={canDragParty}
+          onDragStart={(e) => {
+            if (!canDragParty) {
+              e.preventDefault();
+              return;
+            }
+            const payload: LineupDragPayload = {
+              kind: 'party',
+              partyId: party.id,
+              category: party.category,
+            };
+            setActiveDrag(payload);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('application/json', JSON.stringify(payload));
+          }}
+          onDragEnd={clearDragState}
           style={{
             backgroundColor: categoryConfig.softBg,
             borderColor: categoryConfig.softBorder,
           }}
-          className="px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-2"
+          className={`px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-2 ${
+            canDragParty ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
+            {canDragParty && (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label={`Seret untuk mengurutkan party ${party.name}`}
+                title="Seret untuk mengubah urutan party"
+                onTouchStart={(e) => {
+                  startTouchDrag(
+                    e,
+                    { kind: 'party', partyId: party.id, category: party.category },
+                    party.name,
+                    'lineup-party',
+                  );
+                }}
+                className="touch-none p-1 -ml-1.5 rounded-lg text-slate-400 hover:text-[#3730A3] hover:bg-white/70 shrink-0"
+              >
+                <GripVertical aria-hidden="true" className="w-4 h-4" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {showCategoryBadge ? (
                 <span
@@ -387,6 +664,7 @@ export function TeamRosterTab({
             <p className="text-xs font-medium text-slate-600 tabular-nums">
               {filledCount}/{SLOTS_PER_TEAM} orang
             </p>
+            </div>
           </div>
 
           {isAdmin && (
@@ -427,6 +705,14 @@ export function TeamRosterTab({
             const slot = slotMap.get(slotKey);
             const assignedMember = slot ? signupMap.get(slot.signup_id) : undefined;
             const isClearing = clearingSlotKey === slotKey;
+            const canDropSlot = isAdmin && !isSavingDnd;
+            const isSlotDropTarget =
+              (dropSlotKey === slotKey &&
+                activeDrag?.kind === 'slot' &&
+                activeDrag.slotKey !== slotKey) ||
+              (touchDrag?.overDropId === slotKey &&
+                touchDrag.payload.kind === 'slot' &&
+                touchDrag.payload.slotKey !== slotKey);
 
             if (!assignedMember) {
               if (!isAdmin) {
@@ -443,21 +729,51 @@ export function TeamRosterTab({
               }
 
               return (
-                <li key={slotNumber} className="px-3 sm:px-4 py-2">
+                <li
+                  key={slotNumber}
+                  data-dnd-type={canDropSlot ? 'lineup-slot' : undefined}
+                  data-dnd-id={canDropSlot ? slotKey : undefined}
+                  onDragOver={(e) => {
+                    if (!canDropSlot || activeDrag?.kind !== 'slot') return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dropSlotKey !== slotKey) setDropSlotKey(slotKey);
+                  }}
+                  onDragLeave={() => {
+                    if (dropSlotKey === slotKey) setDropSlotKey(null);
+                  }}
+                  onDrop={(e) => {
+                    const payload = parseSlotDragPayload(e);
+                    if (!payload || payload.kind !== 'slot') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    clearDragState();
+                    void handleDropSlot(payload, party, slotNumber);
+                  }}
+                  className={`px-3 sm:px-4 py-2 transition-colors ${
+                    isSlotDropTarget ? 'bg-indigo-50/80' : ''
+                  }`}
+                >
                   <button
                     type="button"
-                    disabled={Boolean(clearingSlotKey)}
+                    disabled={Boolean(clearingSlotKey) || isSavingDnd}
                     onClick={() => {
                       setActionError(null);
                       setPickerTarget({ party, slotNumber });
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-slate-300 text-sm text-slate-500 hover:text-[#3730A3] hover:border-[#3730A3]/50 hover:bg-indigo-50/40 transition-colors flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed text-sm transition-colors flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50 ${
+                      isSlotDropTarget
+                        ? 'border-[#3730A3] bg-indigo-50 text-[#3730A3] font-semibold'
+                        : 'border-slate-300 text-slate-500 hover:text-[#3730A3] hover:border-[#3730A3]/50 hover:bg-indigo-50/40'
+                    }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0">
                         {slotNumber}.
                       </span>
-                      <span className="truncate">Pilih anggota dari daftar</span>
+                      <span className="truncate">
+                        {isSlotDropTarget ? 'Lepas untuk pindahkan ke sini' : 'Pilih anggota dari daftar'}
+                      </span>
                     </span>
                     <Plus aria-hidden="true" className="w-4 h-4 shrink-0" />
                   </button>
@@ -470,6 +786,10 @@ export function TeamRosterTab({
             const isSearchMatch = Boolean(
               trimmedQuery && assignedMember.nickname.toLowerCase().includes(trimmedQuery),
             );
+            const canDragSlot = isAdmin && !isClearing && !isSavingDnd;
+            const isSlotDragging =
+              (activeDrag?.kind === 'slot' && activeDrag.slotKey === slotKey) ||
+              (touchDrag?.payload.kind === 'slot' && touchDrag.payload.slotKey === slotKey);
 
             const slotInner = (
               <>
@@ -516,27 +836,92 @@ export function TeamRosterTab({
             return (
               <li
                 key={slotNumber}
-                className={`px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-2 ${
-                  isSearchMatch ? 'bg-indigo-50/75' : ''
-                }`}
+                data-dnd-type={canDropSlot ? 'lineup-slot' : undefined}
+                data-dnd-id={canDropSlot ? slotKey : undefined}
+                draggable={canDragSlot}
+                onDragStart={(e) => {
+                  if (!canDragSlot) {
+                    e.preventDefault();
+                    return;
+                  }
+                  e.stopPropagation();
+                  const payload: LineupDragPayload = {
+                    kind: 'slot',
+                    partyId: party.id,
+                    slotNumber,
+                    slotKey,
+                    signupId: assignedMember.id,
+                  };
+                  setActiveDrag(payload);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('application/json', JSON.stringify(payload));
+                }}
+                onDragOver={(e) => {
+                  if (!canDropSlot || activeDrag?.kind !== 'slot' || activeDrag.slotKey === slotKey) {
+                    return;
+                  }
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dropSlotKey !== slotKey) setDropSlotKey(slotKey);
+                }}
+                onDragLeave={() => {
+                  if (dropSlotKey === slotKey) setDropSlotKey(null);
+                }}
+                onDrop={(e) => {
+                  const payload = parseSlotDragPayload(e);
+                  if (!payload || payload.kind !== 'slot') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  clearDragState();
+                  void handleDropSlot(payload, party, slotNumber);
+                }}
+                onDragEnd={clearDragState}
+                className={`px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-1.5 transition-colors ${
+                  isSlotDragging ? 'opacity-45 bg-slate-100/80' : isSearchMatch ? 'bg-indigo-50/75' : ''
+                } ${isSlotDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''}`}
               >
                 {isAdmin ? (
                   <>
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={`Seret ${assignedMember.nickname} untuk memindah atau menukar slot`}
+                      title="Seret untuk memindah/menukar slot"
+                      onTouchStart={(e) => {
+                        if (!canDragSlot) return;
+                        startTouchDrag(
+                          e,
+                          {
+                            kind: 'slot',
+                            partyId: party.id,
+                            slotNumber,
+                            slotKey,
+                            signupId: assignedMember.id,
+                          },
+                          assignedMember.nickname,
+                          'lineup-slot',
+                        );
+                      }}
+                      className="touch-none cursor-grab active:cursor-grabbing p-1 -ml-1 rounded-lg text-slate-400 hover:text-[#3730A3] hover:bg-slate-100/80 shrink-0"
+                    >
+                      <GripVertical aria-hidden="true" className="w-4 h-4" />
+                    </span>
+
                     <button
                       type="button"
-                      disabled={isClearing}
+                      disabled={isClearing || isSavingDnd}
                       onClick={() => {
                         setActionError(null);
                         setPickerTarget({ party, slotNumber });
                       }}
-                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                      className="flex-1 min-w-0 min-h-[44px] px-1.5 py-1.5 rounded-xl hover:bg-slate-50/80 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
                     >
                       {slotInner}
                     </button>
 
                     <button
                       type="button"
-                      disabled={isClearing}
+                      disabled={isClearing || isSavingDnd}
                       onClick={() => {
                         void handleClearSlot(slotKey);
                       }}
@@ -773,6 +1158,17 @@ export function TeamRosterTab({
                 )}
               </form>
             </div>
+          )}
+
+          {isAdmin && categoryParties.length > 0 && (
+            <p className="text-xs text-slate-500 px-1 flex items-center gap-1.5">
+              <GripVertical aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>
+                {isSavingDnd
+                  ? 'Menyimpan perubahan drag & drop...'
+                  : 'Seret anggota antar slot untuk memindah/menukar, atau seret header party untuk mengubah urutan.'}
+              </span>
+            </p>
           )}
         </div>
       )}
@@ -1075,6 +1471,21 @@ export function TeamRosterTab({
           onClose={() => setIsPublishModalOpen(false)}
           onNotify={onNotify}
         />
+      )}
+
+      {touchDrag && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: touchDrag.x,
+            top: touchDrag.y,
+            transform: 'translate(-50%, -125%)',
+          }}
+          className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+          <span>{touchDrag.label}</span>
+        </div>
       )}
     </section>
   );

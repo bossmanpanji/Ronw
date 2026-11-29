@@ -17,18 +17,25 @@ import { RegistrationForm } from './components/RegistrationForm';
 import { SignupList } from './components/SignupList';
 import { TeamRosterTab } from './components/TeamRosterTab';
 import { Toast, type ToastData } from './components/Toast';
-import { getCategoryLabel, LINEUP_CATEGORIES } from './constants/teams';
+import {
+  getCategoryLabel,
+  LINEUP_CATEGORIES,
+  type LineupCategoryId,
+} from './constants/teams';
 import {
   cleanupExpiredGuildEventLeaves,
   deleteGuildEventLeave,
   fetchAllUserAvatars,
+  fetchFixedPartyOrder,
   fetchGuildEventLeaves,
   fetchGuildLeagueFixedParties,
   fetchGuildLeagueFixedPartySlots,
   fetchGuildLeagueSignups,
   fetchGuildLineupParties,
+  fetchGuildLineupPartyOrders,
   fetchGuildLineupPartySlots,
   fetchGuildLogo,
+  fetchMemberOrder,
   fetchUserAvatar,
   logoutSession,
 } from './lib/supabase';
@@ -43,6 +50,7 @@ import type {
   GuildLineupPartySlot,
 } from './types/signup';
 import { getActiveGuildEvent } from './utils/guildEvents';
+import { sortBySavedOrder } from './utils/order';
 
 type ActiveTab = 'signup' | 'roster' | 'party';
 
@@ -52,16 +60,19 @@ export default function App() {
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const [signups, setSignups] = useState<GuildLeagueSignup[]>([]);
+  const [memberOrder, setMemberOrder] = useState<string[]>([]);
   const [isSignupsLoading, setIsSignupsLoading] = useState(false);
   const [signupsError, setSignupsError] = useState<string | null>(null);
 
   const [lineupParties, setLineupParties] = useState<GuildLineupParty[]>([]);
   const [lineupPartySlots, setLineupPartySlots] = useState<GuildLineupPartySlot[]>([]);
+  const [lineupPartyOrders, setLineupPartyOrders] = useState<Record<string, string[]>>({});
   const [isLineupLoading, setIsLineupLoading] = useState(true);
   const [lineupError, setLineupError] = useState<string | null>(null);
 
   const [fixedParties, setFixedParties] = useState<GuildLeagueFixedParty[]>([]);
   const [fixedPartySlots, setFixedPartySlots] = useState<GuildLeagueFixedPartySlot[]>([]);
+  const [fixedPartyOrder, setFixedPartyOrder] = useState<string[]>([]);
   const [isPartiesLoading, setIsPartiesLoading] = useState(true);
   const [partiesError, setPartiesError] = useState<string | null>(null);
 
@@ -104,6 +115,7 @@ export default function App() {
     const token = session?.token;
     setSession(null);
     setSignups([]);
+    setMemberOrder([]);
     setSignupsError(null);
     setIsLeaveModalOpen(false);
     setIsEditingSelf(false);
@@ -160,16 +172,27 @@ export default function App() {
     [session?.token, showToast],
   );
 
+  const loadMemberOrder = useCallback(async () => {
+    try {
+      const order = await fetchMemberOrder();
+      setMemberOrder(order);
+    } catch {
+      // Keep existing member order silently if fetch fails
+    }
+  }, []);
+
   const loadLineupParties = useCallback(async () => {
     setIsLineupLoading(true);
     setLineupError(null);
     try {
-      const [partiesData, slotsData] = await Promise.all([
+      const [partiesData, slotsData, ordersData] = await Promise.all([
         fetchGuildLineupParties(),
         fetchGuildLineupPartySlots(),
+        fetchGuildLineupPartyOrders().catch(() => ({})),
       ]);
       setLineupParties(partiesData);
       setLineupPartySlots(slotsData);
+      setLineupPartyOrders(ordersData);
     } catch (error) {
       const message =
         error instanceof Error
@@ -185,12 +208,14 @@ export default function App() {
     setIsPartiesLoading(true);
     setPartiesError(null);
     try {
-      const [partiesData, slotsData] = await Promise.all([
+      const [partiesData, slotsData, orderData] = await Promise.all([
         fetchGuildLeagueFixedParties(),
         fetchGuildLeagueFixedPartySlots(),
+        fetchFixedPartyOrder().catch(() => []),
       ]);
       setFixedParties(partiesData);
       setFixedPartySlots(slotsData);
+      setFixedPartyOrder(orderData);
     } catch (error) {
       const message =
         error instanceof Error
@@ -259,6 +284,32 @@ export default function App() {
     }
     return map;
   }, [eventLeaves, currentEventKey]);
+
+  const orderedSignups = useMemo(
+    () => sortBySavedOrder(signups, memberOrder),
+    [signups, memberOrder],
+  );
+
+  const orderedLineupParties = useMemo(() => {
+    const byCategory = new Map<string, GuildLineupParty[]>();
+    for (const party of lineupParties) {
+      const list = byCategory.get(party.category) ?? [];
+      list.push(party);
+      byCategory.set(party.category, list);
+    }
+    const result: GuildLineupParty[] = [];
+    for (const cat of LINEUP_CATEGORIES) {
+      const list = byCategory.get(cat.id) ?? [];
+      const saved = lineupPartyOrders[cat.id] ?? [];
+      result.push(...sortBySavedOrder(list, saved));
+    }
+    return result;
+  }, [lineupParties, lineupPartyOrders]);
+
+  const orderedFixedParties = useMemo(
+    () => sortBySavedOrder(fixedParties, fixedPartyOrder),
+    [fixedParties, fixedPartyOrder],
+  );
 
   const activeEventInfo = useMemo(() => getActiveGuildEvent(), [currentEventKey]);
   const currentUserLeave = session ? leaveBySignupId.get(session.user.id) : undefined;
@@ -383,6 +434,7 @@ export default function App() {
     async (tokenOverride?: string) => {
       await Promise.all([
         loadSignups(tokenOverride),
+        loadMemberOrder(),
         loadLineupParties(),
         loadFixedParties(),
         loadGuildLogo(),
@@ -392,6 +444,7 @@ export default function App() {
     },
     [
       loadSignups,
+      loadMemberOrder,
       loadLineupParties,
       loadFixedParties,
       loadGuildLogo,
@@ -405,9 +458,9 @@ export default function App() {
   }, [refreshAll]);
 
   const tabs: { id: ActiveTab; label: string; count?: number; icon: typeof UserPlus }[] = [
-    { id: 'signup', label: 'List Anggota', count: signups.length, icon: UserPlus },
+    { id: 'signup', label: 'List Anggota', count: orderedSignups.length, icon: UserPlus },
     { id: 'roster', label: 'Lineup', icon: Users },
-    { id: 'party', label: 'Party Tetap', count: fixedParties.length, icon: Shield },
+    { id: 'party', label: 'Party Tetap', count: orderedFixedParties.length, icon: Shield },
   ];
 
   return (
@@ -448,7 +501,7 @@ export default function App() {
           />
 
           <EventCountdown
-            signups={signups}
+            signups={orderedSignups}
             leaves={eventLeaves}
             hasCurrentUserLeave={hasCurrentUserLeave}
             isCancellingLeave={isCancellingLeave}
@@ -565,42 +618,53 @@ export default function App() {
                       />
                     )}
 
-                    <JobSummaryCard signups={signups} isLoading={isSignupsLoading} />
+                    <JobSummaryCard signups={orderedSignups} isLoading={isSignupsLoading} />
 
                     <SignupList
                       currentUser={session.user}
                       sessionToken={session.token}
-                      signups={signups}
+                      signups={orderedSignups}
                       userAvatars={userAvatars}
                       leaveBySignupId={leaveBySignupId}
                       isLoading={isSignupsLoading}
                       error={signupsError}
                       onRefresh={() => refreshAll()}
+                      onOrderChanged={(orderedIds) => setMemberOrder(orderedIds)}
                       onCurrentUserUpdated={handleCurrentUserUpdated}
+                      onNotify={showToast}
                     />
                   </div>
                 ) : activeTab === 'roster' ? (
                   <TeamRosterTab
                     isAdmin={isAdmin}
-                    signups={signups}
-                    parties={lineupParties}
+                    signups={orderedSignups}
+                    parties={orderedLineupParties}
                     partySlots={lineupPartySlots}
                     leaveBySignupId={leaveBySignupId}
                     isLoading={isSignupsLoading || isLineupLoading}
                     error={lineupError ?? signupsError}
                     onRefresh={() => refreshAll()}
+                    onPartyOrderChanged={(category: LineupCategoryId, orderedPartyIds: string[]) =>
+                      setLineupPartyOrders((prev) => ({
+                        ...prev,
+                        [category]: orderedPartyIds,
+                      }))
+                    }
                     onNotify={showToast}
                   />
                 ) : (
                   <PartyTetapTab
                     isAdmin={isAdmin}
-                    signups={signups}
-                    parties={fixedParties}
+                    signups={orderedSignups}
+                    parties={orderedFixedParties}
                     partySlots={fixedPartySlots}
                     leaveBySignupId={leaveBySignupId}
                     isLoading={isSignupsLoading || isPartiesLoading}
                     error={partiesError ?? signupsError}
                     onRefresh={() => refreshAll()}
+                    onPartyOrderChanged={(orderedPartyIds: string[]) =>
+                      setFixedPartyOrder(orderedPartyIds)
+                    }
                     onNotify={showToast}
                   />
                 )}
@@ -635,7 +699,7 @@ export default function App() {
             eventDateLabel={activeEventInfo.dateLabelWib}
             isAdmin={isAdmin}
             currentUser={session.user}
-            signups={signups}
+            signups={orderedSignups}
             leaveBySignupId={leaveBySignupId}
             onClose={() => setIsLeaveModalOpen(false)}
             onSaved={() => loadEventLeaves(currentEventKey)}
