@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
 import { deleteMemberAccount } from '../lib/supabase';
 import type { GuildLeagueSignup } from '../types/signup';
+import { ModalPortal } from './ModalPortal';
 
 interface DeleteConfirmModalProps {
   sessionToken: string;
@@ -49,8 +50,9 @@ export function DeleteConfirmModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
       onClick={() => {
         if (!isDeleting) onClose();
       }}
@@ -118,6 +120,7 @@ export function DeleteConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

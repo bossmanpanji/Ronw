@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { ModalPortal } from './ModalPortal';
 import { fetchPublishLineupMessages, savePublishLineupMessages } from '../lib/supabase';
 import type { ToastData } from './Toast';
 
@@ -257,8 +258,9 @@ export function PublishLineupModal({ onClose, onNotify }: PublishLineupModalProp
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
       onClick={() => {
         if (!isSaving) onClose();
       }}
@@ -474,6 +476,7 @@ export function PublishLineupModal({ onClose, onNotify }: PublishLineupModalProp
           </button>
         </div>
       </motion.div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

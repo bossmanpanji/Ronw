@@ -12,6 +12,7 @@ import {
 import { updateMemberAccount } from '../lib/supabase';
 import type { AuthUser, GuildLeagueSignup, MemberRole } from '../types/signup';
 import { JobDropdown } from './JobDropdown';
+import { ModalPortal } from './ModalPortal';
 
 interface EditMemberModalProps {
   sessionToken: string;
@@ -123,8 +124,9 @@ export function EditMemberModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
       onClick={() => {
         if (!isSubmitting) onClose();
       }}
@@ -333,6 +335,7 @@ export function EditMemberModal({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

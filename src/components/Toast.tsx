@@ -25,7 +25,7 @@ export function Toast({ toast, onDismiss, durationMs = 4500 }: ToastProps) {
   }, [toast, durationMs, onDismiss]);
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 sm:w-full sm:max-w-sm z-50 pointer-events-none">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-6 xl:bottom-6 sm:w-full sm:max-w-sm z-50 pointer-events-none">
       <AnimatePresence mode="wait">
         {toast && (
           <motion.div

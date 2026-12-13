@@ -13,6 +13,7 @@ import { motion } from 'motion/react';
 import { getJobByName } from '../constants/jobs';
 import { deleteGuildEventLeave, upsertGuildEventLeave } from '../lib/supabase';
 import type { AuthUser, GuildEventLeave, GuildLeagueSignup } from '../types/signup';
+import { ModalPortal } from './ModalPortal';
 import type { ToastData } from './Toast';
 
 const MAX_MESSAGE_LENGTH = 200;
@@ -196,8 +197,9 @@ export function LeaveRequestModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
       onClick={() => {
         if (!isBusy) onClose();
       }}
@@ -492,6 +494,7 @@ export function LeaveRequestModal({
           </div>
         </form>
       </motion.div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

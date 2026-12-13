@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { getCategoryLabel } from '../constants/teams';
+import { ModalPortal } from './ModalPortal';
 import type {
   GuildEventLeave,
   GuildLeagueSignup,
@@ -169,8 +170,9 @@ export function PartyScreenshotModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -275,6 +277,7 @@ export function PartyScreenshotModal({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

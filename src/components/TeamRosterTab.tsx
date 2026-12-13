@@ -49,6 +49,7 @@ import { downloadTeamRosterCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
 import { JobIcon } from './JobIcon';
 import { MemberPickerModal } from './MemberPickerModal';
+import { ModalPortal } from './ModalPortal';
 import { PartyScreenshotModal } from './PartyScreenshotModal';
 import { PublishLineupModal } from './PublishLineupModal';
 import type { ToastData } from './Toast';
@@ -1461,226 +1462,230 @@ export function TeamRosterTab({
       )}
 
       {isAdmin && renamingParty && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
-          onClick={() => {
-            if (!isRenaming) setRenamingParty(null);
-          }}
-        >
+        <ModalPortal>
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rename-lineup-party-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+            onClick={() => {
+              if (!isRenaming) setRenamingParty(null);
+            }}
           >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div>
-                <h3 id="rename-lineup-party-title" className="text-lg font-bold text-slate-900">
-                  Pengaturan Party Raid
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Kategori {getCategoryLabel(renamingParty.category)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRenamingParty(null)}
-                disabled={isRenaming}
-                aria-label="Tutup"
-                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
-              >
-                <X aria-hidden="true" className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmRename} noValidate className="space-y-4">
-              <div>
-                <label
-                  htmlFor="rename-lineup-party-input"
-                  className="block text-sm font-semibold text-slate-800 mb-1.5"
-                >
-                  Nama Party Raid
-                </label>
-                <input
-                  id="rename-lineup-party-input"
-                  type="text"
-                  maxLength={32}
-                  autoFocus
-                  value={renameValue}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rename-lineup-party-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6"
+            >
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 id="rename-lineup-party-title" className="text-lg font-bold text-slate-900">
+                    Pengaturan Party Raid
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                    Kategori {getCategoryLabel(renamingParty.category)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRenamingParty(null)}
                   disabled={isRenaming}
-                  onChange={(e) => {
-                    setRenameValue(e.target.value);
-                    if (renameError) setRenameError(null);
-                  }}
-                  onBlur={() => setRenameTouched(true)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-                />
-                {renameTouched && renameValidationError && (
-                  <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
-                    {renameValidationError}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-800">
-                    Jumlah Party (1–{MAX_PARTIES_PER_RAID})
-                  </span>
-                  <span className="text-xs font-medium text-slate-500 tabular-nums">
-                    {editPartyCount} Party · {editPartyCount * SLOTS_PER_TEAM} slot
-                  </span>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Ubah jumlah party dalam party raid"
-                  className="grid grid-cols-4 gap-1.5"
+                  aria-label="Tutup"
+                  className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
                 >
-                  {partyCountOptions.map((count) => {
-                    const isSelected = editPartyCount === count;
-                    return (
-                      <button
-                        key={count}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        disabled={isRenaming}
-                        onClick={() => setEditPartyCount(count)}
-                        className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold tabular-nums border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
-                          isSelected
-                            ? 'bg-[#3730A3] border-[#3730A3] text-white shadow-xs'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {count} Party
-                      </button>
-                    );
-                  })}
-                </div>
-                {editPartyCount < normalizePartyCount(renamingParty.party_count) && (
-                  <p className="text-xs text-amber-700">
-                    Mengurangi jumlah party akan mengosongkan slot di atas Party {editPartyCount}.
-                  </p>
-                )}
+                  <X aria-hidden="true" className="w-5 h-5" />
+                </button>
               </div>
 
-              {renameError && (
+              <form onSubmit={handleConfirmRename} noValidate className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="rename-lineup-party-input"
+                    className="block text-sm font-semibold text-slate-800 mb-1.5"
+                  >
+                    Nama Party Raid
+                  </label>
+                  <input
+                    id="rename-lineup-party-input"
+                    type="text"
+                    maxLength={32}
+                    autoFocus
+                    value={renameValue}
+                    disabled={isRenaming}
+                    onChange={(e) => {
+                      setRenameValue(e.target.value);
+                      if (renameError) setRenameError(null);
+                    }}
+                    onBlur={() => setRenameTouched(true)}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                  />
+                  {renameTouched && renameValidationError && (
+                    <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+                      {renameValidationError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-800">
+                      Jumlah Party (1–{MAX_PARTIES_PER_RAID})
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      {editPartyCount} Party · {editPartyCount * SLOTS_PER_TEAM} slot
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Ubah jumlah party dalam party raid"
+                    className="grid grid-cols-4 gap-1.5"
+                  >
+                    {partyCountOptions.map((count) => {
+                      const isSelected = editPartyCount === count;
+                      return (
+                        <button
+                          key={count}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          disabled={isRenaming}
+                          onClick={() => setEditPartyCount(count)}
+                          className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold tabular-nums border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
+                            isSelected
+                              ? 'bg-[#3730A3] border-[#3730A3] text-white shadow-xs'
+                              : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {count} Party
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {editPartyCount < normalizePartyCount(renamingParty.party_count) && (
+                    <p className="text-xs text-amber-700">
+                      Mengurangi jumlah party akan mengosongkan slot di atas Party {editPartyCount}.
+                    </p>
+                  )}
+                </div>
+
+                {renameError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-medium text-red-900 flex items-start gap-2.5"
+                  >
+                    <AlertCircle aria-hidden="true" className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                    <span>{renameError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setRenamingParty(null)}
+                    disabled={isRenaming}
+                    className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={Boolean(renameValidationError) || isRenaming}
+                    className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:bg-slate-200 disabled:text-slate-500"
+                  >
+                    {isRenaming ? (
+                      <>
+                        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                        <span>Menyimpan...</span>
+                      </>
+                    ) : (
+                      <span>Simpan</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {isAdmin && deletingParty && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+            onClick={() => {
+              if (!isDeletingParty) setDeletingParty(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-lineup-party-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="delete-lineup-party-title" className="text-lg font-bold text-slate-900">
+                  Hapus Party Raid?
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDeletingParty(null)}
+                  disabled={isDeletingParty}
+                  aria-label="Tutup"
+                  className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
+                >
+                  <X aria-hidden="true" className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-sm sm:text-base text-slate-600">
+                Party raid{' '}
+                <span className="font-semibold text-slate-900 break-words">
+                  {deletingParty.name}
+                </span>{' '}
+                ({getCategoryLabel(deletingParty.category)}) beserta seluruh susunan{' '}
+                {normalizePartyCount(deletingParty.party_count)} party (
+                {normalizePartyCount(deletingParty.party_count) * SLOTS_PER_TEAM} slot) anggotanya
+                akan dihapus dari Lineup.
+              </p>
+
+              {deletePartyError && (
                 <div
                   role="alert"
                   className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-medium text-red-900 flex items-start gap-2.5"
                 >
                   <AlertCircle aria-hidden="true" className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-                  <span>{renameError}</span>
+                  <span>{deletePartyError}</span>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setRenamingParty(null)}
-                  disabled={isRenaming}
+                  onClick={() => setDeletingParty(null)}
+                  disabled={isDeletingParty}
                   className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
                 >
                   Batal
                 </button>
                 <button
-                  type="submit"
-                  disabled={Boolean(renameValidationError) || isRenaming}
-                  className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:bg-slate-200 disabled:text-slate-500"
+                  type="button"
+                  onClick={handleConfirmDeleteParty}
+                  disabled={isDeletingParty}
+                  className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-60"
                 >
-                  {isRenaming ? (
+                  {isDeletingParty ? (
                     <>
                       <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                      <span>Menyimpan...</span>
+                      <span>Menghapus...</span>
                     </>
                   ) : (
-                    <span>Simpan</span>
+                    <span>Ya, Hapus</span>
                   )}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {isAdmin && deletingParty && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4"
-          onClick={() => {
-            if (!isDeletingParty) setDeletingParty(null);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-lineup-party-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h3 id="delete-lineup-party-title" className="text-lg font-bold text-slate-900">
-                Hapus Party Raid?
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDeletingParty(null)}
-                disabled={isDeletingParty}
-                aria-label="Tutup"
-                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50"
-              >
-                <X aria-hidden="true" className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className="text-sm sm:text-base text-slate-600">
-              Party raid{' '}
-              <span className="font-semibold text-slate-900 break-words">
-                {deletingParty.name}
-              </span>{' '}
-              ({getCategoryLabel(deletingParty.category)}) beserta seluruh susunan{' '}
-              {normalizePartyCount(deletingParty.party_count)} party (
-              {normalizePartyCount(deletingParty.party_count) * SLOTS_PER_TEAM} slot) anggotanya
-              akan dihapus dari Lineup.
-            </p>
-
-            {deletePartyError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm font-medium text-red-900 flex items-start gap-2.5"
-              >
-                <AlertCircle aria-hidden="true" className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-                <span>{deletePartyError}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeletingParty(null)}
-                disabled={isDeletingParty}
-                className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteParty}
-                disabled={isDeletingParty}
-                className="min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-60"
-              >
-                {isDeletingParty ? (
-                  <>
-                    <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                    <span>Menghapus...</span>
-                  </>
-                ) : (
-                  <span>Ya, Hapus</span>
-                )}
-              </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {isAdmin && isPublishModalOpen && (
@@ -1703,18 +1708,20 @@ export function TeamRosterTab({
       )}
 
       {touchDrag && (
-        <div
-          aria-hidden="true"
-          style={{
-            left: touchDrag.x,
-            top: touchDrag.y,
-            transform: 'translate(-50%, -125%)',
-          }}
-          className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <GripVertical className="w-3.5 h-3.5" />
-          <span>{touchDrag.label}</span>
-        </div>
+        <ModalPortal>
+          <div
+            aria-hidden="true"
+            style={{
+              left: touchDrag.x,
+              top: touchDrag.y,
+              transform: 'translate(-50%, -125%)',
+            }}
+            className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+            <span>{touchDrag.label}</span>
+          </div>
+        </ModalPortal>
       )}
     </section>
   );

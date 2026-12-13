@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Shield, UserPlus, Users } from 'lucide-react';
+import { Loader2, Shield, Swords, Users } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AccountStatusCard, type UserLineupPosition } from './components/AccountStatusCard';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
@@ -65,6 +65,7 @@ type ActiveTab = 'signup' | 'roster' | 'party' | 'messages';
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(true);
+  const [hasOpenModal, setHasOpenModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('signup');
   const [toast, setToast] = useState<ToastData | null>(null);
 
@@ -619,16 +620,45 @@ export default function App() {
     void refreshAll();
   }, [refreshAll]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncModalState = () => {
+      setHasOpenModal(Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')));
+    };
+    syncModalState();
+    const observer = new MutationObserver(syncModalState);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['role', 'aria-modal'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   const tabs: {
     id: 'signup' | 'roster' | 'party';
     label: string;
     count?: number;
-    icon: typeof UserPlus;
+    icon: typeof Users;
   }[] = [
-    { id: 'signup', label: 'List Anggota', count: orderedSignups.length, icon: UserPlus },
-    { id: 'roster', label: 'Lineup', icon: Users },
+    { id: 'signup', label: 'List Anggota', count: orderedSignups.length, icon: Users },
+    { id: 'roster', label: 'Lineup', icon: Swords },
     { id: 'party', label: 'Party Tetap', count: orderedFixedParties.length, icon: Shield },
   ];
+
+  function handleSelectMainTab(tabId: 'signup' | 'roster' | 'party') {
+    lastMainTabRef.current = tabId;
+    setActiveTab(tabId);
+    requestAnimationFrame(() => {
+      const target = tabContentRef.current;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.top < 0 || rect.top > window.innerHeight * 0.65) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -643,7 +673,7 @@ export default function App() {
         </div>
         <main
           aria-hidden={!session}
-          className={`relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 transition-all duration-300 ${
+          className={`relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-28 space-y-6 sm:space-y-8 transition-all duration-300 ${
             !session ? 'blur-[6px] opacity-80 pointer-events-none select-none' : ''
           }`}
         >
@@ -703,66 +733,13 @@ export default function App() {
                 setActiveTab('messages');
                 void loadMessageInbox();
                 requestAnimationFrame(() => {
-                  tabContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  tabContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 });
               }}
               onEdit={() => setIsEditingSelf(true)}
               onLogout={handleLogout}
             />
           )}
-
-          <nav aria-label="Menu utama" className="max-w-2xl mx-auto">
-            <div
-              role="tablist"
-              className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 sm:p-2 bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.06)]"
-            >
-              {tabs.map((tab) => {
-                const isSelected = activeTab === tab.id;
-                const Icon = tab.icon;
-
-                return (
-                  <motion.button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    whileHover={{ scale: isSelected ? 1 : 1.02 }}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => {
-                      lastMainTabRef.current = tab.id;
-                      setActiveTab(tab.id);
-                    }}
-                    className={`relative min-h-[48px] sm:min-h-[52px] px-2 sm:px-3 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm md:text-base font-bold whitespace-nowrap transition-colors duration-150 flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
-                      isSelected
-                        ? 'text-white'
-                        : 'text-slate-700 hover:text-[#3730A3] hover:bg-slate-50'
-                    }`}
-                  >
-                    {isSelected && (
-                      <motion.span
-                        layoutId="active-main-tab-bg"
-                        transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                        className="absolute inset-0 rounded-xl bg-[#3730A3] shadow-md shadow-indigo-950/20"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0">
-                      <Icon aria-hidden="true" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                      <span className="truncate">{tab.label}</span>
-                      {tab.count !== undefined && (
-                        <span
-                          className={`text-[11px] sm:text-xs font-bold tabular-nums shrink-0 ${
-                            isSelected ? 'text-indigo-100' : 'text-slate-500'
-                          }`}
-                        >
-                          ({tab.count})
-                        </span>
-                      )}
-                    </span>
-                  </motion.button>
-                );
-              })}
-            </div>
-          </nav>
 
           {!session ? (
             <div className="max-w-2xl mx-auto space-y-6">
@@ -874,6 +851,82 @@ export default function App() {
             </div>
           )}
         </main>
+
+        <AnimatePresence>
+          {session && !hasOpenModal && (
+            <motion.nav
+              key="floating-main-nav"
+              aria-label="Menu utama"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed inset-x-0 bottom-3 sm:bottom-4 z-30 flex justify-center px-3 pb-[env(safe-area-inset-bottom)] pointer-events-none"
+            >
+            <div
+              role="tablist"
+              className="pointer-events-auto w-full max-w-[324px] sm:max-w-[396px] grid grid-cols-3 gap-0.5 sm:gap-1 p-1 rounded-full bg-white/60 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 ring-1 ring-slate-900/[0.06] shadow-[0_10px_28px_-6px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)]"
+            >
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                const Icon = tab.icon;
+
+                return (
+                  <motion.button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => handleSelectMainTab(tab.id)}
+                    className={`relative min-h-[44px] sm:min-h-[40px] px-2 sm:px-3 py-1 rounded-full transition-colors duration-150 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 ${
+                      isSelected
+                        ? 'text-white'
+                        : 'text-slate-700 hover:text-[#3730A3] hover:bg-white/50'
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="active-main-tab-bg"
+                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                        className="absolute inset-0 rounded-full bg-[#3730A3]/90 backdrop-blur-md border border-white/25 shadow-[0_6px_16px_-4px_rgba(49,46,129,0.45),inset_0_1px_0_rgba(255,255,255,0.28)]"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center justify-center gap-1 leading-none">
+                      <Icon
+                        aria-hidden="true"
+                        className="w-4 h-4 shrink-0"
+                        strokeWidth={isSelected ? 2.3 : 1.9}
+                      />
+                      {tab.count !== undefined && (
+                        <span
+                          className={`sm:hidden text-[10px] font-bold tabular-nums leading-none ${
+                            isSelected ? 'text-indigo-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                      )}
+                    </span>
+                    <span className="relative z-10 flex items-center gap-1 text-[10px] sm:text-xs font-bold leading-none tracking-tight whitespace-nowrap">
+                      <span>{tab.label}</span>
+                      {tab.count !== undefined && (
+                        <span
+                          className={`hidden sm:inline text-[11px] font-semibold tabular-nums ${
+                            isSelected ? 'text-indigo-100' : 'text-slate-500'
+                          }`}
+                        >
+                          ({tab.count})
+                        </span>
+                      )}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
+            </motion.nav>
+          )}
+        </AnimatePresence>
 
         {!session && (
           <div

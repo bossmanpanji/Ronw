@@ -27,6 +27,7 @@ import {
   type JobFilterValue,
 } from './JobFilterDropdown';
 import { JobIcon } from './JobIcon';
+import { ModalPortal } from './ModalPortal';
 import type { ToastData } from './Toast';
 
 interface SignupListProps {
@@ -500,18 +501,20 @@ export function SignupList({
       )}
 
       {touchDrag && (
-        <div
-          aria-hidden="true"
-          style={{
-            left: touchDrag.x,
-            top: touchDrag.y,
-            transform: 'translate(-50%, -125%)',
-          }}
-          className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <GripVertical className="w-3.5 h-3.5" />
-          <span>{touchDrag.label}</span>
-        </div>
+        <ModalPortal>
+          <div
+            aria-hidden="true"
+            style={{
+              left: touchDrag.x,
+              top: touchDrag.y,
+              transform: 'translate(-50%, -125%)',
+            }}
+            className="fixed z-50 pointer-events-none px-3.5 py-2 rounded-xl bg-[#3730A3] text-white text-xs font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+            <span>{touchDrag.label}</span>
+          </div>
+        </ModalPortal>
       )}
     </section>
   );
