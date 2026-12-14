@@ -1,4 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { JOBS, type JobOption } from '../constants/jobs';
 import { JobIcon } from './JobIcon';
@@ -11,6 +21,14 @@ interface JobDropdownProps {
   error?: string;
 }
 
+interface DropdownCoords {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  maxListHeight: number;
+}
+
 export function JobDropdown({
   value,
   onChange,
@@ -21,9 +39,11 @@ export function JobDropdown({
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number>(-1);
   const [searchQuery, setSearchQuery] = useState('');
+  const [menuCoords, setMenuCoords] = useState<DropdownCoords | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -44,11 +64,63 @@ export function JobDropdown({
 
   const selectedFilteredIndex = filteredJobs.findIndex((item) => item.name === value);
 
+  const updateMenuPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
+    const viewportWidth = window.innerWidth;
+    const spaceBelow = viewportHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+
+    const width = Math.min(rect.width, viewportWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
+    const availableSpace = Math.max(150, openUpward ? spaceAbove : spaceBelow);
+    const maxListHeight = Math.max(120, Math.min(288, availableSpace - 64));
+
+    if (openUpward) {
+      setMenuCoords({
+        bottom: viewportHeight - rect.top + 6,
+        left,
+        width,
+        maxListHeight,
+      });
+    } else {
+      setMenuCoords({
+        top: rect.bottom + 6,
+        left,
+        width,
+        maxListHeight,
+      });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setMenuCoords(null);
+      return;
+    }
+
+    updateMenuPosition();
+
+    window.addEventListener('resize', updateMenuPosition);
+    window.addEventListener('scroll', updateMenuPosition, true);
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition);
+      window.removeEventListener('scroll', updateMenuPosition, true);
+    };
+  }, [isOpen, updateMenuPosition]);
+
   useEffect(() => {
     if (!isOpen) return;
 
     function handlePointerDown(event: PointerEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      const inTrigger = containerRef.current?.contains(target) ?? false;
+      const inMenu = dropdownRef.current?.contains(target) ?? false;
+      if (!inTrigger && !inMenu) {
         setIsOpen(false);
         setSearchQuery('');
         onBlur?.();
@@ -210,7 +282,12 @@ export function JobDropdown({
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
         onBlur={(e) => {
-          if (!isOpen && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
+          const related = e.relatedTarget as Node | null;
+          if (
+            !isOpen &&
+            !containerRef.current?.contains(related) &&
+            !dropdownRef.current?.contains(related)
+          ) {
             onBlur?.();
           }
         }}
@@ -264,96 +341,110 @@ export function JobDropdown({
         />
       </button>
 
-      {isOpen && (
-        <div className="absolute z-30 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
-          <div className="p-2 border-b border-slate-100 bg-slate-50/70">
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setActiveIndex(0);
-                }}
-                onKeyDown={(e) => handleNavigationKeyDown(e, false)}
-                placeholder="Cari job (contoh: Knight, Wizard, Kanos)..."
-                aria-label="Cari job"
-                className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
-              />
-            </div>
-          </div>
-
+      {isOpen &&
+        menuCoords &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            id={listboxId}
-            role="listbox"
-            aria-labelledby={labelId}
-            tabIndex={-1}
-            className="py-1.5 max-h-72 overflow-y-auto focus:outline-none"
+            ref={dropdownRef}
+            style={{
+              top: menuCoords.top,
+              bottom: menuCoords.bottom,
+              left: menuCoords.left,
+              width: menuCoords.width,
+            }}
+            className="fixed z-[120] bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden"
           >
-            {filteredJobs.length === 0 ? (
-              <div className="px-4 py-6 text-center text-sm text-slate-500">
-                Job tidak ditemukan.
+            <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setActiveIndex(0);
+                  }}
+                  onKeyDown={(e) => handleNavigationKeyDown(e, false)}
+                  placeholder="Cari job (contoh: Knight, Wizard, Kanos)..."
+                  aria-label="Cari job"
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                />
               </div>
-            ) : (
-              filteredJobs.map((job, index) => {
-                const isSelected = job.name === value;
-                const isActive = index === activeIndex;
-                const prevGroup = index > 0 ? filteredJobs[index - 1]?.group : null;
-                const showGroupHeader = job.group !== prevGroup;
+            </div>
 
-                return (
-                  <div key={job.name} role="none">
-                    {showGroupHeader && (
-                      <div
-                        role="presentation"
-                        className={`px-3.5 pt-2 pb-1 text-xs font-semibold text-slate-400 ${
-                          index > 0 ? 'border-t border-slate-100 mt-1' : ''
-                        }`}
-                      >
-                        {job.group}
-                      </div>
-                    )}
-                    <button
-                      ref={(el) => {
-                        optionRefs.current[index] = el;
-                      }}
-                      id={`${listboxId}-option-${index}`}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      tabIndex={-1}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => selectByIndex(index)}
-                      className={`w-full min-h-[44px] px-3.5 py-2 text-left text-sm flex items-center justify-between gap-3 transition-colors ${
-                        isActive ? 'bg-slate-100' : 'bg-white hover:bg-slate-50'
-                      } ${isSelected ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        <JobIcon
-                          job={job}
-                          sizeClass="w-6 h-6"
-                          roundedClass="rounded-md"
-                          className="bg-slate-50 border border-slate-200/80 p-0.5"
-                        />
-                        <span className="truncate">{job.name}</span>
-                      </span>
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-labelledby={labelId}
+              tabIndex={-1}
+              style={{ maxHeight: menuCoords.maxListHeight }}
+              className="py-1.5 overflow-y-auto focus:outline-none"
+            >
+              {filteredJobs.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-slate-500">
+                  Job tidak ditemukan.
+                </div>
+              ) : (
+                filteredJobs.map((job, index) => {
+                  const isSelected = job.name === value;
+                  const isActive = index === activeIndex;
+                  const prevGroup = index > 0 ? filteredJobs[index - 1]?.group : null;
+                  const showGroupHeader = job.group !== prevGroup;
 
-                      {isSelected && (
-                        <Check aria-hidden="true" className="w-4 h-4 text-[#3730A3] shrink-0" />
+                  return (
+                    <div key={job.name} role="none">
+                      {showGroupHeader && (
+                        <div
+                          role="presentation"
+                          className={`px-3.5 pt-2 pb-1 text-xs font-semibold text-slate-400 ${
+                            index > 0 ? 'border-t border-slate-100 mt-1' : ''
+                          }`}
+                        >
+                          {job.group}
+                        </div>
                       )}
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+                      <button
+                        ref={(el) => {
+                          optionRefs.current[index] = el;
+                        }}
+                        id={`${listboxId}-option-${index}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        tabIndex={-1}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => selectByIndex(index)}
+                        className={`w-full min-h-[44px] px-3.5 py-2 text-left text-sm flex items-center justify-between gap-3 transition-colors ${
+                          isActive ? 'bg-slate-100' : 'bg-white hover:bg-slate-50'
+                        } ${isSelected ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <JobIcon
+                            job={job}
+                            sizeClass="w-6 h-6"
+                            roundedClass="rounded-md"
+                            className="bg-slate-50 border border-slate-200/80 p-0.5"
+                          />
+                          <span className="truncate">{job.name}</span>
+                        </span>
+
+                        {isSelected && (
+                          <Check aria-hidden="true" className="w-4 h-4 text-[#3730A3] shrink-0" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {error && (
         <p id={errorId} className="mt-1.5 text-xs font-medium text-red-600" role="alert">
