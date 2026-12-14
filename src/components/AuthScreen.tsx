@@ -448,43 +448,7 @@ export function AuthScreen({ logoUrl, onAuthenticated, onNotify }: AuthScreenPro
 
         {/* Right Form Panel */}
         <div className="bg-white p-5 sm:p-8 lg:p-9 flex flex-col justify-center">
-          <div className="w-full max-w-md mx-auto space-y-6">
-            <div
-              role="tablist"
-              aria-label="Mode autentikasi"
-              className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => switchMode('login')}
-                className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
-                  mode === 'login'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <LogIn aria-hidden="true" className="w-4 h-4 shrink-0" />
-                <span>Masuk</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
-                onClick={() => switchMode('register')}
-                className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] ${
-                  mode === 'register'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <UserPlus aria-hidden="true" className="w-4 h-4 shrink-0" />
-                <span>Daftar Member</span>
-              </button>
-            </div>
-
+          <div className="w-full max-w-md mx-auto">
             <AnimatePresence mode="wait" initial={false}>
               {mode === 'login' ? (
                 <motion.form
@@ -627,11 +591,11 @@ export function AuthScreen({ logoUrl, onAuthenticated, onNotify }: AuthScreenPro
                     </div>
                   )}
 
-                  <div className="pt-1 space-y-3">
+                  <div className="pt-2 space-y-2.5">
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
+                      className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? (
                         <>
@@ -641,22 +605,31 @@ export function AuthScreen({ logoUrl, onAuthenticated, onNotify }: AuthScreenPro
                       ) : pendingClaimNick ? (
                         <span>Simpan PIN &amp; Masuk</span>
                       ) : (
-                        <span>Masuk</span>
+                        <>
+                          <LogIn aria-hidden="true" className="w-4 h-4 shrink-0" />
+                          <span>Masuk</span>
+                        </>
                       )}
                     </button>
 
                     {!pendingClaimNick && (
-                      <p className="text-center text-xs sm:text-sm text-slate-600">
-                        Belum terdaftar di guild?{' '}
+                      <>
+                        <div className="relative flex items-center py-0.5" aria-hidden="true">
+                          <div className="flex-1 border-t border-slate-200" />
+                          <span className="px-2.5 text-xs font-medium text-slate-400">atau</span>
+                          <div className="flex-1 border-t border-slate-200" />
+                        </div>
+
                         <button
                           type="button"
                           disabled={isSubmitting}
                           onClick={() => switchMode('register')}
-                          className="font-semibold text-[#3730A3] hover:text-[#312E81] hover:underline focus-visible:outline-none focus-visible:underline"
+                          className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
                         >
-                          Daftar Member Baru
+                          <UserPlus aria-hidden="true" className="w-4 h-4 shrink-0 text-emerald-700" />
+                          <span>Daftar Member</span>
                         </button>
-                      </p>
+                      </>
                     )}
                   </div>
                 </motion.form>
@@ -764,11 +737,27 @@ export function AuthScreen({ logoUrl, onAuthenticated, onNotify }: AuthScreenPro
                     </div>
                   )}
 
-                  <div className="pt-1 space-y-3">
+                  <div className="pt-2 space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => switchMode('login')}
+                      className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-[#3730A3] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
+                    >
+                      <LogIn aria-hidden="true" className="w-4 h-4 shrink-0" />
+                      <span>Masuk</span>
+                    </button>
+
+                    <div className="relative flex items-center py-0.5" aria-hidden="true">
+                      <div className="flex-1 border-t border-slate-200" />
+                      <span className="px-2.5 text-xs font-medium text-slate-400">atau</span>
+                      <div className="flex-1 border-t border-slate-200" />
+                    </div>
+
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-white bg-[#3730A3] hover:bg-[#312E81] active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
+                      className="w-full min-h-[48px] px-5 py-3 rounded-xl text-base font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] transition-all whitespace-nowrap flex items-center justify-center gap-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-65 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? (
                         <>
@@ -776,21 +765,12 @@ export function AuthScreen({ logoUrl, onAuthenticated, onNotify }: AuthScreenPro
                           <span>Mendaftarkan...</span>
                         </>
                       ) : (
-                        <span>Daftar &amp; Masuk</span>
+                        <>
+                          <UserPlus aria-hidden="true" className="w-4 h-4 shrink-0" />
+                          <span>Daftar Member</span>
+                        </>
                       )}
                     </button>
-
-                    <p className="text-center text-xs sm:text-sm text-slate-600">
-                      Sudah punya akun?{' '}
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        onClick={() => switchMode('login')}
-                        className="font-semibold text-[#3730A3] hover:text-[#312E81] hover:underline focus-visible:outline-none focus-visible:underline"
-                      >
-                        Masuk dengan PIN
-                      </button>
-                    </p>
                   </div>
                 </motion.form>
               )}
