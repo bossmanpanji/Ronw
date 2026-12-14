@@ -3,6 +3,9 @@ import {
   AlertCircle,
   Camera,
   Castle,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Download,
   GripVertical,
   Loader2,
@@ -88,6 +91,35 @@ const CATEGORY_ICONS: Record<LineupCategoryId, typeof Trophy> = {
   polarity: Zap,
 };
 
+const COLLAPSED_RAID_PARTIES_STORAGE_KEY = 'ronw-collapsed-raid-parties-v1';
+
+function loadInitialCollapsedPartyIds(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_RAID_PARTIES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return {};
+    const next: Record<string, boolean> = {};
+    for (const id of parsed) {
+      if (typeof id === 'string' && id) {
+        next[id] = true;
+      }
+    }
+    return next;
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsedPartyIds(map: Record<string, boolean>): void {
+  try {
+    const ids = Object.keys(map).filter((id) => map[id]);
+    window.localStorage.setItem(COLLAPSED_RAID_PARTIES_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+}
+
 function validatePartyName(raw: string): string | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
@@ -133,7 +165,6 @@ export function TeamRosterTab({
   const [renameTouched, setRenameTouched] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [updatingCountPartyId, setUpdatingCountPartyId] = useState<string | null>(null);
 
   const [deletingParty, setDeletingParty] = useState<GuildLineupParty | null>(null);
   const [isDeletingParty, setIsDeletingParty] = useState(false);
@@ -148,6 +179,37 @@ export function TeamRosterTab({
   const [dropSlotKey, setDropSlotKey] = useState<string | null>(null);
   const [dropPartyId, setDropPartyId] = useState<string | null>(null);
   const [isSavingDnd, setIsSavingDnd] = useState(false);
+  const [collapsedPartyIds, setCollapsedPartyIds] = useState<Record<string, boolean>>(
+    loadInitialCollapsedPartyIds,
+  );
+
+  function togglePartyCollapsed(partyId: string) {
+    setCollapsedPartyIds((prev) => {
+      const next = { ...prev };
+      if (next[partyId]) {
+        delete next[partyId];
+      } else {
+        next[partyId] = true;
+      }
+      saveCollapsedPartyIds(next);
+      return next;
+    });
+  }
+
+  function setPartiesCollapsed(targetParties: GuildLineupParty[], collapse: boolean) {
+    setCollapsedPartyIds((prev) => {
+      const next = { ...prev };
+      for (const party of targetParties) {
+        if (collapse) {
+          next[party.id] = true;
+        } else {
+          delete next[party.id];
+        }
+      }
+      saveCollapsedPartyIds(next);
+      return next;
+    });
+  }
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const activeCategoryConfig = getCategoryConfig(activeCategory);
@@ -355,35 +417,6 @@ export function TeamRosterTab({
       setRenameError(msg);
     } finally {
       setIsRenaming(false);
-    }
-  }
-
-  async function handleQuickChangePartyCount(party: GuildLineupParty, nextCount: number) {
-    if (!isAdmin || updatingCountPartyId) return;
-    const normalizedNext = normalizePartyCount(nextCount);
-    if (normalizedNext === normalizePartyCount(party.party_count)) return;
-
-    setUpdatingCountPartyId(party.id);
-    setActionError(null);
-    try {
-      await updateGuildLineupParty(party, { partyCount: normalizedNext });
-      onNotify({
-        type: 'success',
-        title: 'Jumlah party diperbarui',
-        message: `${party.name}: ${normalizedNext} party (${normalizedNext * SLOTS_PER_TEAM} slot)`,
-      });
-      await onRefresh();
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Gagal mengubah jumlah party. Silakan coba lagi.';
-      setActionError(msg);
-      onNotify({
-        type: 'error',
-        title: 'Gagal mengubah jumlah party',
-        message: msg,
-      });
-    } finally {
-      setUpdatingCountPartyId(null);
     }
   }
 
@@ -891,6 +924,9 @@ export function TeamRosterTab({
         touchDrag.payload.kind === 'party' &&
         touchDrag.payload.partyId !== party.id);
 
+    const isCollapsed = !trimmedQuery && Boolean(collapsedPartyIds[party.id]);
+    const bodyId = `raid-party-body-${party.id}`;
+
     return (
       <div
         key={party.id}
@@ -945,11 +981,11 @@ export function TeamRosterTab({
             backgroundColor: categoryConfig.softBg,
             borderColor: categoryConfig.softBorder,
           }}
-          className={`px-4 sm:px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${
-            canDragParty ? 'cursor-grab active:cursor-grabbing' : ''
-          }`}
+          className={`px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 ${
+            isCollapsed ? '' : 'border-b'
+          } ${canDragParty ? 'cursor-grab active:cursor-grabbing' : ''}`}
         >
-          <div className="min-w-0 flex-1 flex items-center gap-2">
+          <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-2">
             {canDragParty && (
               <span
                 role="button"
@@ -969,33 +1005,53 @@ export function TeamRosterTab({
                 <GripVertical aria-hidden="true" className="w-4 h-4" />
               </span>
             )}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                {showCategoryBadge ? (
-                  <span
-                    style={{
-                      backgroundColor: categoryConfig.color,
-                      color: categoryConfig.textColor,
-                    }}
-                    className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0"
-                  >
-                    {categoryConfig.label}
-                  </span>
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: categoryConfig.color }}
-                  />
-                )}
-                <h3 className="text-base font-bold text-slate-900 break-words min-w-0">
-                  {party.name}
-                </h3>
+            <button
+              type="button"
+              onClick={() => togglePartyCollapsed(party.id)}
+              aria-expanded={!isCollapsed}
+              aria-controls={bodyId}
+              title={isCollapsed ? `Tampilkan ${party.name}` : `Sembunyikan ${party.name}`}
+              className="min-w-0 flex-1 min-h-[44px] px-1.5 py-1 -my-1 rounded-xl text-left flex items-center justify-between gap-2 hover:bg-white/55 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {showCategoryBadge ? (
+                    <span
+                      style={{
+                        backgroundColor: categoryConfig.color,
+                        color: categoryConfig.textColor,
+                      }}
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold whitespace-nowrap shrink-0"
+                    >
+                      {categoryConfig.label}
+                    </span>
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: categoryConfig.color }}
+                    />
+                  )}
+                  <h3 className="text-base font-bold text-slate-900 break-words min-w-0">
+                    {party.name}
+                  </h3>
+                </div>
+                <p className="text-xs font-medium text-slate-600 tabular-nums">
+                  {filledCount}/{totalSlots} orang · {partyCount} party
+                  {isCollapsed ? ' · Disembunyikan' : ''}
+                </p>
               </div>
-              <p className="text-xs font-medium text-slate-600 tabular-nums">
-                {filledCount}/{totalSlots} orang · {partyCount} party
-              </p>
-            </div>
+              <span
+                aria-hidden="true"
+                className="w-7 h-7 rounded-lg bg-white/70 border border-slate-200/70 text-slate-600 flex items-center justify-center shrink-0"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isCollapsed ? '-rotate-90' : 'rotate-0'
+                  }`}
+                />
+              </span>
+            </button>
           </div>
 
           <div
@@ -1016,27 +1072,6 @@ export function TeamRosterTab({
 
             {isAdmin && (
               <>
-                <label className="sr-only" htmlFor={`party-count-select-${party.id}`}>
-                  Jumlah party untuk {party.name}
-                </label>
-                <select
-                  id={`party-count-select-${party.id}`}
-                  value={partyCount}
-                  disabled={updatingCountPartyId === party.id || isSavingDnd}
-                  onChange={(e) => {
-                    void handleQuickChangePartyCount(party, Number(e.target.value));
-                  }}
-                  aria-label={`Jumlah party untuk ${party.name}`}
-                  title="Atur jumlah party dalam party raid (1–8)"
-                  className="min-h-[38px] px-2.5 py-1 rounded-xl border border-slate-300/90 bg-white/90 text-xs font-semibold text-slate-700 hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
-                >
-                  {partyCountOptions.map((count) => (
-                    <option key={count} value={count}>
-                      {count} Party
-                    </option>
-                  ))}
-                </select>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -1069,43 +1104,64 @@ export function TeamRosterTab({
           </div>
         </div>
 
-        {partyCount === 1 ? (
-          <ul className="divide-y divide-slate-100">
-            {slotNumbers.map((slotInParty) => renderSlotItem(party, slotInParty, slotInParty))}
-          </ul>
-        ) : (
-          <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {Array.from({ length: partyCount }, (_, partyIdx) => {
-              const partyLabelNumber = partyIdx + 1;
-              const startSlot = partyIdx * SLOTS_PER_TEAM;
-              const subPartyFilled = slotNumbers.filter((slotInParty) => {
-                const slot = slotMap.get(`${party.id}:${startSlot + slotInParty}`);
-                return slot && signupMap.has(slot.signup_id);
-              }).length;
+        <AnimatePresence initial={false}>
+          {!isCollapsed && (
+            <motion.div
+              id={bodyId}
+              key="party-body"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{
+                opacity: 1,
+                height: 'auto',
+                transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+              }}
+              exit={{
+                opacity: 0,
+                height: 0,
+                transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+              }}
+              className="overflow-hidden"
+            >
+              {partyCount === 1 ? (
+                <ul className="divide-y divide-slate-100">
+                  {slotNumbers.map((slotInParty) => renderSlotItem(party, slotInParty, slotInParty))}
+                </ul>
+              ) : (
+                <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {Array.from({ length: partyCount }, (_, partyIdx) => {
+                    const partyLabelNumber = partyIdx + 1;
+                    const startSlot = partyIdx * SLOTS_PER_TEAM;
+                    const subPartyFilled = slotNumbers.filter((slotInParty) => {
+                      const slot = slotMap.get(`${party.id}:${startSlot + slotInParty}`);
+                      return slot && signupMap.has(slot.signup_id);
+                    }).length;
 
-              return (
-                <div
-                  key={partyLabelNumber}
-                  className="rounded-xl border border-slate-200/80 bg-white/75 overflow-hidden"
-                >
-                  <div className="px-3.5 py-2 border-b border-slate-200/70 bg-slate-50/80 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-800">
-                      Party {partyLabelNumber}
-                    </span>
-                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                      {subPartyFilled}/{SLOTS_PER_TEAM} orang
-                    </span>
-                  </div>
-                  <ul className="divide-y divide-slate-100">
-                    {slotNumbers.map((slotInParty) =>
-                      renderSlotItem(party, startSlot + slotInParty, slotInParty),
-                    )}
-                  </ul>
+                    return (
+                      <div
+                        key={partyLabelNumber}
+                        className="rounded-xl border border-slate-200/80 bg-white/75 overflow-hidden"
+                      >
+                        <div className="px-3.5 py-2 border-b border-slate-200/70 bg-slate-50/80 flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800">
+                            Party {partyLabelNumber}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                            {subPartyFilled}/{SLOTS_PER_TEAM} orang
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-slate-100">
+                          {slotNumbers.map((slotInParty) =>
+                            renderSlotItem(party, startSlot + slotInParty, slotInParty),
+                          )}
+                        </ul>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-        )}
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -1321,15 +1377,46 @@ export function TeamRosterTab({
             </div>
           )}
 
-          {isAdmin && categoryParties.length > 0 && (
-            <p className="text-xs text-slate-500 px-1 flex items-center gap-1.5">
-              <GripVertical aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>
-                {isSavingDnd
-                  ? 'Menyimpan perubahan drag & drop...'
-                  : 'Seret anggota antar slot untuk memindah/menukar, atau seret header party untuk mengubah urutan.'}
-              </span>
-            </p>
+          {categoryParties.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              {isAdmin ? (
+                <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                  <GripVertical aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>
+                    {isSavingDnd
+                      ? 'Menyimpan perubahan drag & drop...'
+                      : 'Seret anggota antar slot untuk memindah/menukar, atau seret header party untuk mengubah urutan.'}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Ketuk judul party raid untuk memperkecil atau memperluas daftar anggota.
+                </p>
+              )}
+
+              {categoryParties.length > 1 && (() => {
+                const allCollapsed = categoryParties.every((p) => Boolean(collapsedPartyIds[p.id]));
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setPartiesCollapsed(categoryParties, !allCollapsed)}
+                    className="min-h-[36px] px-3 py-1 rounded-xl border border-slate-200/90 bg-white/80 hover:bg-white text-xs font-semibold text-slate-700 hover:text-[#3730A3] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+                  >
+                    {allCollapsed ? (
+                      <>
+                        <ChevronsUpDown aria-hidden="true" className="w-3.5 h-3.5" />
+                        <span>Buka Semua</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronsDownUp aria-hidden="true" className="w-3.5 h-3.5" />
+                        <span>Tutup Semua</span>
+                      </>
+                    )}
+                  </button>
+                );
+              })()}
+            </div>
           )}
         </div>
       )}
