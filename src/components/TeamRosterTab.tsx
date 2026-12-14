@@ -643,6 +643,7 @@ export function TeamRosterTab({
     party: GuildLineupParty,
     globalSlotNumber: number,
     displaySlotNumber: number,
+    isCompactMobileGrid = false,
   ) {
     const slotKey = `${party.id}:${globalSlotNumber}`;
     const slot = slotMap.get(slotKey);
@@ -660,12 +661,32 @@ export function TeamRosterTab({
     if (!assignedMember) {
       if (!isAdmin) {
         return (
-          <li key={globalSlotNumber} className="px-3 sm:px-4 py-2">
-            <div className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-sm text-slate-400 flex items-center gap-2.5">
-              <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0">
+          <li
+            key={globalSlotNumber}
+            className={isCompactMobileGrid ? 'px-1.5 sm:px-4 py-1.5 sm:py-2' : 'px-3 sm:px-4 py-2'}
+          >
+            <div
+              className={`w-full rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 flex items-center ${
+                isCompactMobileGrid
+                  ? 'min-h-[38px] sm:min-h-[44px] px-2 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm gap-1.5 sm:gap-2.5'
+                  : 'min-h-[44px] px-3 py-2 text-sm gap-2.5'
+              }`}
+            >
+              <span
+                className={`font-medium text-slate-400 tabular-nums shrink-0 ${
+                  isCompactMobileGrid ? 'text-[11px] sm:text-xs w-3 sm:w-4' : 'text-xs w-4'
+                }`}
+              >
                 {displaySlotNumber}.
               </span>
-              <span className="truncate">Slot kosong</span>
+              {isCompactMobileGrid ? (
+                <>
+                  <span className="sm:hidden truncate">Kosong</span>
+                  <span className="hidden sm:inline truncate">Slot kosong</span>
+                </>
+              ) : (
+                <span className="truncate">Slot kosong</span>
+              )}
             </div>
           </li>
         );
@@ -693,9 +714,9 @@ export function TeamRosterTab({
             clearDragState();
             void handleDropSlot(payload, party, globalSlotNumber);
           }}
-          className={`px-3 sm:px-4 py-2 transition-colors ${
-            isSlotDropTarget ? 'bg-indigo-50/80' : ''
-          }`}
+          className={`${
+            isCompactMobileGrid ? 'px-1.5 sm:px-4 py-1.5 sm:py-2' : 'px-3 sm:px-4 py-2'
+          } transition-colors ${isSlotDropTarget ? 'bg-indigo-50/80' : ''}`}
         >
           <button
             type="button"
@@ -704,21 +725,48 @@ export function TeamRosterTab({
               setActionError(null);
               setPickerTarget({ party, slotNumber: globalSlotNumber });
             }}
-            className={`w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed text-sm transition-colors flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50 ${
+            className={`w-full rounded-xl border border-dashed transition-colors flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-50 ${
+              isCompactMobileGrid
+                ? 'min-h-[38px] sm:min-h-[44px] px-2 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm gap-1.5 sm:gap-2'
+                : 'min-h-[44px] px-3 py-2 text-sm gap-2'
+            } ${
               isSlotDropTarget
                 ? 'border-[#3730A3] bg-indigo-50 text-[#3730A3] font-semibold'
                 : 'border-slate-300 text-slate-500 hover:text-[#3730A3] hover:border-[#3730A3]/50 hover:bg-indigo-50/40'
             }`}
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <span className="text-xs font-medium text-slate-400 tabular-nums w-4 shrink-0">
+            <span
+              className={`flex items-center min-w-0 ${
+                isCompactMobileGrid ? 'gap-1.5 sm:gap-2.5' : 'gap-2.5'
+              }`}
+            >
+              <span
+                className={`font-medium text-slate-400 tabular-nums shrink-0 ${
+                  isCompactMobileGrid ? 'text-[11px] sm:text-xs w-3 sm:w-4' : 'text-xs w-4'
+                }`}
+              >
                 {displaySlotNumber}.
               </span>
-              <span className="truncate">
-                {isSlotDropTarget ? 'Lepas untuk pindahkan ke sini' : 'Pilih anggota dari daftar'}
-              </span>
+              {isCompactMobileGrid ? (
+                <>
+                  <span className="sm:hidden truncate">
+                    {isSlotDropTarget ? 'Lepas' : 'Pilih'}
+                  </span>
+                  <span className="hidden sm:inline truncate">
+                    {isSlotDropTarget
+                      ? 'Lepas untuk pindahkan ke sini'
+                      : 'Pilih anggota dari daftar'}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate">
+                  {isSlotDropTarget
+                    ? 'Lepas untuk pindahkan ke sini'
+                    : 'Pilih anggota dari daftar'}
+                </span>
+              )}
             </span>
-            <Plus aria-hidden="true" className="w-4 h-4 shrink-0" />
+            <Plus aria-hidden="true" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           </button>
         </li>
       );
@@ -736,28 +784,42 @@ export function TeamRosterTab({
 
     const slotInner = (
       <>
-        <span className="text-xs font-medium text-slate-500 tabular-nums w-4 shrink-0 pt-1 sm:pt-0">
+        <span
+          className={`font-medium text-slate-500 tabular-nums shrink-0 ${
+            isCompactMobileGrid
+              ? 'text-[10px] sm:text-xs w-3 sm:w-4 pt-0.5 sm:pt-0'
+              : 'text-xs w-4 pt-1 sm:pt-0'
+          }`}
+        >
           {displaySlotNumber}.
         </span>
         <JobIcon
           job={jobMeta}
-          sizeClass="w-7 h-7 sm:w-8 sm:h-8"
-          roundedClass="rounded-lg"
+          sizeClass={isCompactMobileGrid ? 'w-5 h-5 sm:w-8 sm:h-8' : 'w-7 h-7 sm:w-8 sm:h-8'}
+          roundedClass={isCompactMobileGrid ? 'rounded-md sm:rounded-lg' : 'rounded-lg'}
           lazy
           className="bg-white/90 border border-white/80 shadow-xs p-0.5 shrink-0"
         />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
               <span
-                className={`text-sm sm:text-base break-words min-w-0 ${
-                  isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-semibold text-slate-900'
-                }`}
+                className={`min-w-0 ${
+                  isCompactMobileGrid
+                    ? 'text-xs sm:text-base leading-tight break-words'
+                    : 'text-sm sm:text-base break-words'
+                } ${isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-semibold text-slate-900'}`}
               >
                 {assignedMember.nickname}
               </span>
               {memberLeave && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 shrink-0">
+                <span
+                  className={`inline-flex items-center rounded bg-amber-100 border border-amber-300 font-bold text-amber-900 shrink-0 ${
+                    isCompactMobileGrid
+                      ? 'px-1 py-0 text-[9px] sm:px-1.5 sm:py-0.5 sm:text-[11px]'
+                      : 'px-1.5 py-0.5 text-[11px]'
+                  }`}
+                >
                   Izin
                 </span>
               )}
@@ -767,13 +829,25 @@ export function TeamRosterTab({
                 backgroundColor: jobMeta.color,
                 color: jobMeta.textColor,
               }}
-              className="self-start sm:self-auto shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap"
+              className={`self-start sm:self-auto shrink-0 items-center rounded-md font-semibold whitespace-nowrap ${
+                isCompactMobileGrid && isAdmin
+                  ? 'hidden sm:inline-flex px-2 py-0.5 text-xs'
+                  : isCompactMobileGrid
+                    ? 'inline-flex px-1.5 py-0.5 text-[10px] sm:px-2 sm:text-xs'
+                    : 'inline-flex px-2 py-0.5 text-xs'
+              }`}
             >
               {jobMeta.name}
             </span>
           </div>
           {memberLeave && (
-            <p className="text-xs text-amber-800 break-words">Izin: {memberLeave.message}</p>
+            <p
+              className={`text-amber-800 break-words ${
+                isCompactMobileGrid ? 'text-[10px] sm:text-xs leading-snug' : 'text-xs'
+              }`}
+            >
+              Izin: {memberLeave.message}
+            </p>
           )}
         </div>
       </>
@@ -830,37 +904,16 @@ export function TeamRosterTab({
                 borderLeft: `4px solid ${jobMeta.color}`,
               }
         }
-        className={`px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-1.5 transition-colors ${
-          isSlotDragging ? 'opacity-45 bg-slate-100/80' : ''
-        } ${isSlotDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''}`}
+        className={`${
+          isCompactMobileGrid
+            ? 'px-2 sm:px-4 py-1.5 sm:py-2 min-h-[54px] sm:min-h-[56px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-1.5'
+            : 'px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-1.5'
+        } transition-colors ${isSlotDragging ? 'opacity-45 bg-slate-100/80' : ''} ${
+          isSlotDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''
+        }`}
       >
         {isAdmin ? (
           <>
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label={`Seret ${assignedMember.nickname} untuk memindah atau menukar slot`}
-              title="Seret untuk memindah/menukar slot"
-              onTouchStart={(e) => {
-                if (!canDragSlot) return;
-                startTouchDrag(
-                  e,
-                  {
-                    kind: 'slot',
-                    partyId: party.id,
-                    slotNumber: globalSlotNumber,
-                    slotKey,
-                    signupId: assignedMember.id,
-                  },
-                  assignedMember.nickname,
-                  'lineup-slot',
-                );
-              }}
-              className="touch-none cursor-grab active:cursor-grabbing p-1 -ml-1 rounded-lg text-slate-500 hover:text-[#3730A3] hover:bg-white/60 shrink-0"
-            >
-              <GripVertical aria-hidden="true" className="w-4 h-4" />
-            </span>
-
             <button
               type="button"
               disabled={isClearing || isSavingDnd}
@@ -868,30 +921,106 @@ export function TeamRosterTab({
                 setActionError(null);
                 setPickerTarget({ party, slotNumber: globalSlotNumber });
               }}
-              className="flex-1 min-w-0 min-h-[44px] px-1.5 py-1.5 rounded-xl hover:bg-white/45 text-left flex items-start sm:items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+              className={`${
+                isCompactMobileGrid
+                  ? 'w-full sm:w-auto sm:flex-1 sm:order-2 min-w-0 min-h-[34px] sm:min-h-[44px] px-1 sm:px-1.5 py-0.5 sm:py-1.5 gap-1.5 sm:gap-2.5'
+                  : 'flex-1 sm:order-2 min-w-0 min-h-[44px] px-1.5 py-1.5 gap-2.5'
+              } rounded-xl hover:bg-white/45 text-left flex items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]`}
             >
               {slotInner}
             </button>
 
-            <button
-              type="button"
-              disabled={isClearing || isSavingDnd}
-              onClick={() => {
-                void handleClearSlot(slotKey);
-              }}
-              aria-label={`Keluarkan ${assignedMember.nickname} dari ${party.name} ${formatPartySlotLabel(globalSlotNumber, party.party_count)}`}
-              title="Keluarkan dari slot"
-              className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
+            <div
+              className={
+                isCompactMobileGrid
+                  ? 'flex items-center justify-between gap-1 pl-4 sm:pl-0 sm:contents'
+                  : 'contents'
+              }
             >
-              {isClearing ? (
-                <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-              ) : (
-                <X aria-hidden="true" className="w-4 h-4" />
+              {isCompactMobileGrid && (
+                <span
+                  style={{
+                    backgroundColor: jobMeta.color,
+                    color: jobMeta.textColor,
+                  }}
+                  className="sm:hidden inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap truncate max-w-[76px]"
+                >
+                  {jobMeta.name}
+                </span>
               )}
-            </button>
+
+              <div className={isCompactMobileGrid ? 'flex items-center gap-0.5 sm:contents' : 'contents'}>
+                <span
+                  role="button"
+                  tabIndex={-1}
+                  aria-label={`Seret ${assignedMember.nickname} untuk memindah atau menukar slot`}
+                  title="Seret untuk memindah/menukar slot"
+                  onTouchStart={(e) => {
+                    if (!canDragSlot) return;
+                    startTouchDrag(
+                      e,
+                      {
+                        kind: 'slot',
+                        partyId: party.id,
+                        slotNumber: globalSlotNumber,
+                        slotKey,
+                        signupId: assignedMember.id,
+                      },
+                      assignedMember.nickname,
+                      'lineup-slot',
+                    );
+                  }}
+                  className={`touch-none cursor-grab active:cursor-grabbing rounded-lg text-slate-500 hover:text-[#3730A3] hover:bg-white/60 shrink-0 sm:order-1 ${
+                    isCompactMobileGrid ? 'p-1 sm:-ml-1' : 'p-1 -ml-1'
+                  }`}
+                >
+                  <GripVertical
+                    aria-hidden="true"
+                    className={isCompactMobileGrid ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'}
+                  />
+                </span>
+
+                <button
+                  type="button"
+                  disabled={isClearing || isSavingDnd}
+                  onClick={() => {
+                    void handleClearSlot(slotKey);
+                  }}
+                  aria-label={`Keluarkan ${assignedMember.nickname} dari ${party.name} ${formatPartySlotLabel(globalSlotNumber, party.party_count)}`}
+                  title="Keluarkan dari slot"
+                  className={`rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 sm:order-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50 ${
+                    isCompactMobileGrid
+                      ? 'min-h-[28px] min-w-[28px] sm:min-h-[44px] sm:min-w-[44px]'
+                      : 'min-h-[44px] min-w-[44px]'
+                  }`}
+                >
+                  {isClearing ? (
+                    <Loader2
+                      aria-hidden="true"
+                      className={
+                        isCompactMobileGrid
+                          ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin'
+                          : 'w-4 h-4 animate-spin'
+                      }
+                    />
+                  ) : (
+                    <X
+                      aria-hidden="true"
+                      className={isCompactMobileGrid ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'}
+                    />
+                  )}
+                </button>
+              </div>
+            </div>
           </>
         ) : (
-          <div className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 flex items-start sm:items-center gap-2.5">
+          <div
+            className={`flex-1 min-w-0 flex items-start sm:items-center ${
+              isCompactMobileGrid
+                ? 'min-h-[38px] sm:min-h-[44px] px-0.5 sm:px-2 py-0.5 sm:py-1.5 gap-1.5 sm:gap-2.5'
+                : 'min-h-[44px] px-2 py-1.5 gap-2.5'
+            }`}
+          >
             {slotInner}
           </div>
         )}
@@ -1127,7 +1256,7 @@ export function TeamRosterTab({
                   {slotNumbers.map((slotInParty) => renderSlotItem(party, slotInParty, slotInParty))}
                 </ul>
               ) : (
-                <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="p-2 sm:p-4 grid grid-cols-2 gap-2 sm:gap-3.5">
                   {Array.from({ length: partyCount }, (_, partyIdx) => {
                     const partyLabelNumber = partyIdx + 1;
                     const startSlot = partyIdx * SLOTS_PER_TEAM;
@@ -1139,19 +1268,20 @@ export function TeamRosterTab({
                     return (
                       <div
                         key={partyLabelNumber}
-                        className="rounded-xl border border-slate-200/80 bg-white/75 overflow-hidden"
+                        className="rounded-xl border border-slate-200/80 bg-white/75 overflow-hidden min-w-0"
                       >
-                        <div className="px-3.5 py-2 border-b border-slate-200/70 bg-slate-50/80 flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-800">
+                        <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 border-b border-slate-200/70 bg-slate-50/80 flex items-center justify-between gap-1.5">
+                          <span className="text-[11px] sm:text-xs font-bold text-slate-800 truncate">
                             Party {partyLabelNumber}
                           </span>
-                          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                            {subPartyFilled}/{SLOTS_PER_TEAM} orang
+                          <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 tabular-nums shrink-0">
+                            {subPartyFilled}/{SLOTS_PER_TEAM}
+                            <span className="hidden sm:inline"> orang</span>
                           </span>
                         </div>
                         <ul className="divide-y divide-slate-100">
                           {slotNumbers.map((slotInParty) =>
-                            renderSlotItem(party, startSlot + slotInParty, slotInParty),
+                            renderSlotItem(party, startSlot + slotInParty, slotInParty, true),
                           )}
                         </ul>
                       </div>

@@ -306,13 +306,9 @@ export function EventCountdown({
                       </span>
                       <span>{activeEvent.event.name}</span>
                     </h2>
-                    {isLive ? (
+                    {isLive && (
                       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-800">
                         Berlangsung
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 tabular-nums">
-                        Urutan #{selectedIndex + 1}
                       </span>
                     )}
                   </div>
