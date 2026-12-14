@@ -937,9 +937,9 @@ export default function App() {
             }
             className="fixed inset-0 z-40 overflow-y-auto bg-slate-900/35 backdrop-blur-md p-4 sm:p-6 flex"
           >
-            <div className="m-auto w-full max-w-lg">
+            <div className={`m-auto w-full ${isRestoringSession ? 'max-w-sm' : 'max-w-4xl'}`}>
               {isRestoringSession ? (
-                <div className="max-w-sm mx-auto bg-white/80 backdrop-blur-2xl rounded-2xl border border-white/75 ring-1 ring-slate-900/5 shadow-[0_24px_60px_rgba(15,23,42,0.18)] p-6 flex items-center justify-center gap-3 text-sm font-semibold text-slate-700">
+                <div className="bg-white/85 backdrop-blur-2xl rounded-2xl border border-white/75 ring-1 ring-slate-900/5 shadow-[0_24px_60px_rgba(15,23,42,0.18)] p-6 flex items-center justify-center gap-3 text-sm font-semibold text-slate-700">
                   <Loader2
                     aria-hidden="true"
                     className="w-5 h-5 animate-spin text-[#3730A3] shrink-0"
@@ -948,6 +948,7 @@ export default function App() {
                 </div>
               ) : (
                 <AuthScreen
+                  logoUrl={guildLogoUrl}
                   onAuthenticated={(nextSession) => {
                     setSession(nextSession);
                     void refreshAll(nextSession.token);
