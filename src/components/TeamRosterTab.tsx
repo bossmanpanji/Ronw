@@ -787,54 +787,57 @@ export function TeamRosterTab({
         <span
           className={`font-medium text-slate-500 tabular-nums shrink-0 ${
             isCompactMobileGrid
-              ? 'text-[10px] sm:text-xs w-3 sm:w-4 pt-0.5 sm:pt-0'
-              : 'text-xs w-4 pt-1 sm:pt-0'
+              ? 'text-[10px] sm:text-xs w-2.5 sm:w-4'
+              : 'text-xs w-3.5 sm:w-4'
           }`}
         >
           {displaySlotNumber}.
         </span>
         <JobIcon
           job={jobMeta}
-          sizeClass={isCompactMobileGrid ? 'w-5 h-5 sm:w-8 sm:h-8' : 'w-7 h-7 sm:w-8 sm:h-8'}
-          roundedClass={isCompactMobileGrid ? 'rounded-md sm:rounded-lg' : 'rounded-lg'}
+          sizeClass={isCompactMobileGrid ? 'w-4 h-4 sm:w-8 sm:h-8' : 'w-6 h-6 sm:w-8 sm:h-8'}
+          roundedClass={isCompactMobileGrid ? 'rounded sm:rounded-lg' : 'rounded-lg'}
           lazy
-          className="bg-white/90 border border-white/80 shadow-xs p-0.5 shrink-0"
+          className={`bg-white/90 border border-white/80 shadow-xs shrink-0 ${
+            isCompactMobileGrid ? 'p-0 sm:p-0.5' : 'p-0.5'
+          }`}
         />
         <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
+          <div
+            className={`flex items-center min-w-0 flex-nowrap ${
+              isCompactMobileGrid ? 'gap-1 sm:gap-2' : 'gap-1.5 sm:gap-2'
+            }`}
+          >
+            <span
+              title={assignedMember.nickname}
+              className={`min-w-0 flex-1 truncate ${
+                isCompactMobileGrid
+                  ? 'text-[11px] sm:text-base leading-tight'
+                  : 'text-sm sm:text-base'
+              } ${isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-semibold text-slate-900'}`}
+            >
+              {assignedMember.nickname}
+            </span>
+            {memberLeave && (
               <span
-                className={`min-w-0 ${
+                className={`inline-flex items-center rounded bg-amber-100 border border-amber-300 font-bold text-amber-900 shrink-0 whitespace-nowrap ${
                   isCompactMobileGrid
-                    ? 'text-xs sm:text-base leading-tight break-words'
-                    : 'text-sm sm:text-base break-words'
-                } ${isSearchMatch ? 'font-bold text-[#3730A3]' : 'font-semibold text-slate-900'}`}
+                    ? 'px-1 py-0 text-[8px] sm:px-1.5 sm:py-0.5 sm:text-[11px]'
+                    : 'px-1.5 py-0.5 text-[10px] sm:text-[11px]'
+                }`}
               >
-                {assignedMember.nickname}
+                Izin
               </span>
-              {memberLeave && (
-                <span
-                  className={`inline-flex items-center rounded bg-amber-100 border border-amber-300 font-bold text-amber-900 shrink-0 ${
-                    isCompactMobileGrid
-                      ? 'px-1 py-0 text-[9px] sm:px-1.5 sm:py-0.5 sm:text-[11px]'
-                      : 'px-1.5 py-0.5 text-[11px]'
-                  }`}
-                >
-                  Izin
-                </span>
-              )}
-            </div>
+            )}
             <span
               style={{
                 backgroundColor: jobMeta.color,
                 color: jobMeta.textColor,
               }}
-              className={`self-start sm:self-auto shrink-0 items-center rounded-md font-semibold whitespace-nowrap ${
-                isCompactMobileGrid && isAdmin
-                  ? 'hidden sm:inline-flex px-2 py-0.5 text-xs'
-                  : isCompactMobileGrid
-                    ? 'inline-flex px-1.5 py-0.5 text-[10px] sm:px-2 sm:text-xs'
-                    : 'inline-flex px-2 py-0.5 text-xs'
+              className={`shrink-0 inline-flex items-center rounded-md font-semibold whitespace-nowrap ${
+                isCompactMobileGrid
+                  ? 'px-1 py-0.5 text-[9px] sm:px-2 sm:text-xs'
+                  : 'px-1.5 sm:px-2 py-0.5 text-[11px] sm:text-xs'
               }`}
             >
               {jobMeta.name}
@@ -906,8 +909,8 @@ export function TeamRosterTab({
         }
         className={`${
           isCompactMobileGrid
-            ? 'px-2 sm:px-4 py-1.5 sm:py-2 min-h-[54px] sm:min-h-[56px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-1.5'
-            : 'px-3 sm:px-4 py-2 min-h-[56px] flex items-center justify-between gap-1.5'
+            ? 'px-1.5 sm:px-4 py-1 sm:py-2 min-h-[42px] sm:min-h-[56px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5'
+            : 'px-2.5 sm:px-4 py-1.5 sm:py-2 min-h-[48px] sm:min-h-[56px] flex items-center justify-between gap-1 sm:gap-1.5'
         } transition-colors ${isSlotDragging ? 'opacity-45 bg-slate-100/80' : ''} ${
           isSlotDropTarget ? 'ring-2 ring-inset ring-[#3730A3] bg-indigo-50/80' : ''
         }`}
@@ -923,8 +926,8 @@ export function TeamRosterTab({
               }}
               className={`${
                 isCompactMobileGrid
-                  ? 'w-full sm:w-auto sm:flex-1 sm:order-2 min-w-0 min-h-[34px] sm:min-h-[44px] px-1 sm:px-1.5 py-0.5 sm:py-1.5 gap-1.5 sm:gap-2.5'
-                  : 'flex-1 sm:order-2 min-w-0 min-h-[44px] px-1.5 py-1.5 gap-2.5'
+                  ? 'w-full sm:w-auto sm:flex-1 sm:order-2 min-w-0 min-h-[34px] sm:min-h-[44px] px-0.5 sm:px-1.5 py-0.5 sm:py-1.5 gap-1 sm:gap-2.5'
+                  : 'flex-1 sm:order-2 min-w-0 min-h-[40px] sm:min-h-[44px] px-1 sm:px-1.5 py-1 sm:py-1.5 gap-1.5 sm:gap-2.5'
               } rounded-xl hover:bg-white/45 text-left flex items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]`}
             >
               {slotInner}
@@ -933,92 +936,78 @@ export function TeamRosterTab({
             <div
               className={
                 isCompactMobileGrid
-                  ? 'flex items-center justify-between gap-1 pl-4 sm:pl-0 sm:contents'
+                  ? 'flex items-center justify-end gap-0.5 sm:contents'
                   : 'contents'
               }
             >
-              {isCompactMobileGrid && (
-                <span
-                  style={{
-                    backgroundColor: jobMeta.color,
-                    color: jobMeta.textColor,
-                  }}
-                  className="sm:hidden inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap truncate max-w-[76px]"
-                >
-                  {jobMeta.name}
-                </span>
-              )}
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label={`Seret ${assignedMember.nickname} untuk memindah atau menukar slot`}
+                title="Seret untuk memindah/menukar slot"
+                onTouchStart={(e) => {
+                  if (!canDragSlot) return;
+                  startTouchDrag(
+                    e,
+                    {
+                      kind: 'slot',
+                      partyId: party.id,
+                      slotNumber: globalSlotNumber,
+                      slotKey,
+                      signupId: assignedMember.id,
+                    },
+                    assignedMember.nickname,
+                    'lineup-slot',
+                  );
+                }}
+                className={`touch-none cursor-grab active:cursor-grabbing rounded-lg text-slate-500 hover:text-[#3730A3] hover:bg-white/60 shrink-0 sm:order-1 ${
+                  isCompactMobileGrid ? 'p-1 sm:-ml-1' : 'p-1 -ml-1'
+                }`}
+              >
+                <GripVertical
+                  aria-hidden="true"
+                  className={isCompactMobileGrid ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'}
+                />
+              </span>
 
-              <div className={isCompactMobileGrid ? 'flex items-center gap-0.5 sm:contents' : 'contents'}>
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  aria-label={`Seret ${assignedMember.nickname} untuk memindah atau menukar slot`}
-                  title="Seret untuk memindah/menukar slot"
-                  onTouchStart={(e) => {
-                    if (!canDragSlot) return;
-                    startTouchDrag(
-                      e,
-                      {
-                        kind: 'slot',
-                        partyId: party.id,
-                        slotNumber: globalSlotNumber,
-                        slotKey,
-                        signupId: assignedMember.id,
-                      },
-                      assignedMember.nickname,
-                      'lineup-slot',
-                    );
-                  }}
-                  className={`touch-none cursor-grab active:cursor-grabbing rounded-lg text-slate-500 hover:text-[#3730A3] hover:bg-white/60 shrink-0 sm:order-1 ${
-                    isCompactMobileGrid ? 'p-1 sm:-ml-1' : 'p-1 -ml-1'
-                  }`}
-                >
-                  <GripVertical
+              <button
+                type="button"
+                disabled={isClearing || isSavingDnd}
+                onClick={() => {
+                  void handleClearSlot(slotKey);
+                }}
+                aria-label={`Keluarkan ${assignedMember.nickname} dari ${party.name} ${formatPartySlotLabel(globalSlotNumber, party.party_count)}`}
+                title="Keluarkan dari slot"
+                className={`rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 sm:order-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50 ${
+                  isCompactMobileGrid
+                    ? 'min-h-[26px] min-w-[26px] sm:min-h-[44px] sm:min-w-[44px]'
+                    : 'min-h-[38px] min-w-[34px] sm:min-h-[44px] sm:min-w-[44px]'
+                }`}
+              >
+                {isClearing ? (
+                  <Loader2
+                    aria-hidden="true"
+                    className={
+                      isCompactMobileGrid
+                        ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin'
+                        : 'w-4 h-4 animate-spin'
+                    }
+                  />
+                ) : (
+                  <X
                     aria-hidden="true"
                     className={isCompactMobileGrid ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'}
                   />
-                </span>
-
-                <button
-                  type="button"
-                  disabled={isClearing || isSavingDnd}
-                  onClick={() => {
-                    void handleClearSlot(slotKey);
-                  }}
-                  aria-label={`Keluarkan ${assignedMember.nickname} dari ${party.name} ${formatPartySlotLabel(globalSlotNumber, party.party_count)}`}
-                  title="Keluarkan dari slot"
-                  className={`rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center shrink-0 sm:order-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50 ${
-                    isCompactMobileGrid
-                      ? 'min-h-[28px] min-w-[28px] sm:min-h-[44px] sm:min-w-[44px]'
-                      : 'min-h-[44px] min-w-[44px]'
-                  }`}
-                >
-                  {isClearing ? (
-                    <Loader2
-                      aria-hidden="true"
-                      className={
-                        isCompactMobileGrid
-                          ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin'
-                          : 'w-4 h-4 animate-spin'
-                      }
-                    />
-                  ) : (
-                    <X
-                      aria-hidden="true"
-                      className={isCompactMobileGrid ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'}
-                    />
-                  )}
-                </button>
-              </div>
+                )}
+              </button>
             </div>
           </>
         ) : (
           <div
-            className={`flex-1 min-w-0 flex items-start sm:items-center ${
+            className={`flex-1 min-w-0 flex items-center ${
               isCompactMobileGrid
-                ? 'min-h-[38px] sm:min-h-[44px] px-0.5 sm:px-2 py-0.5 sm:py-1.5 gap-1.5 sm:gap-2.5'
-                : 'min-h-[44px] px-2 py-1.5 gap-2.5'
+                ? 'min-h-[36px] sm:min-h-[44px] px-0.5 sm:px-2 py-0.5 sm:py-1.5 gap-1 sm:gap-2.5'
+                : 'min-h-[40px] sm:min-h-[44px] px-1 sm:px-2 py-1 sm:py-1.5 gap-1.5 sm:gap-2.5'
             }`}
           >
             {slotInner}
