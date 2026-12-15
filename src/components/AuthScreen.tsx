@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   LogIn,
   Shield,
@@ -113,7 +114,6 @@ function PinSlotsInput({
 }: PinSlotsInputProps) {
   const [isFocused, setIsFocused] = useState(false);
   const errorId = useId();
-  const activeIndex = Math.min(value.length, 5);
   const isComplete = value.length === 6;
 
   return (
@@ -123,96 +123,132 @@ function PinSlotsInput({
           {label}
         </label>
         <span
-          className={`text-xs font-medium tabular-nums inline-flex items-center gap-1 ${
-            isComplete ? 'text-emerald-700' : 'text-slate-500'
+          className={`text-xs font-medium tabular-nums inline-flex items-center gap-1 transition-colors ${
+            hasError
+              ? 'text-red-600'
+              : isComplete
+                ? 'text-emerald-700'
+                : 'text-slate-500'
           }`}
         >
-          {isComplete && <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />}
+          {isComplete && !hasError && (
+            <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+          )}
           <span>{value.length}/6 digit</span>
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <div
-            aria-hidden="true"
-            className="grid grid-cols-6 gap-1.5 sm:gap-2 pointer-events-none select-none"
-          >
-            {Array.from({ length: 6 }, (_, index) => {
-              const char = value[index] ?? '';
-              const isFilled = char.length > 0;
-              const isActiveCell = isFocused && !disabled && index === activeIndex;
-
-              return (
-                <div
-                  key={index}
-                  className={`h-12 rounded-xl border flex items-center justify-center font-bold tabular-nums transition-all duration-150 ${
-                    hasError
-                      ? 'border-red-400 bg-red-50/40 text-red-900'
-                      : isActiveCell
-                        ? 'border-[#3730A3] bg-indigo-50/40 ring-2 ring-[#3730A3]/20 text-slate-900'
-                        : isFilled
-                          ? 'border-slate-400 bg-slate-50/60 text-slate-900'
-                          : 'border-slate-300 bg-white text-slate-400'
-                  } ${disabled ? 'opacity-60 bg-slate-50' : ''}`}
-                >
-                  {isFilled ? (
-                    showPin ? (
-                      <span className="text-base sm:text-lg leading-none">{char}</span>
-                    ) : (
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-900" />
-                    )
-                  ) : (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                        isActiveCell ? 'bg-[#3730A3]' : 'bg-slate-200'
-                      }`}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <input
-            ref={inputRef}
-            id={id}
-            type={showPin ? 'text' : 'password'}
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete={autoComplete}
-            maxLength={6}
-            value={value}
-            disabled={disabled}
-            aria-invalid={hasError}
-            aria-describedby={hasError && errorMessage ? errorId : undefined}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => {
-              setIsFocused(false);
-              onBlur();
-            }}
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
-              onChange(digits);
-            }}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-text disabled:cursor-not-allowed"
-          />
+      <div
+        className={`relative flex items-center min-h-[48px] rounded-xl border bg-white transition-all duration-150 ${
+          hasError
+            ? 'border-red-400 bg-red-50/20'
+            : isFocused
+              ? 'border-[#3730A3] ring-2 ring-[#3730A3]/20'
+              : 'border-slate-300 hover:border-slate-400'
+        } ${disabled ? 'opacity-60 bg-slate-50' : ''}`}
+      >
+        <div
+          aria-hidden="true"
+          className={`pl-3.5 pr-2.5 flex items-center justify-center shrink-0 transition-colors ${
+            hasError
+              ? 'text-red-500'
+              : isFocused
+                ? 'text-[#3730A3]'
+                : isComplete
+                  ? 'text-emerald-600'
+                  : 'text-slate-400'
+          }`}
+        >
+          <KeyRound className="w-4 h-4" />
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleShow}
+        <input
+          ref={inputRef}
+          id={id}
+          type={showPin ? 'text' : 'password'}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete={autoComplete}
+          maxLength={6}
+          value={value}
           disabled={disabled}
-          aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
-          title={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
-          className="h-12 w-12 shrink-0 rounded-xl border border-slate-300 bg-white text-slate-500 hover:text-slate-800 hover:border-slate-400 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
-        >
-          {showPin ? (
-            <EyeOff aria-hidden="true" className="w-4 h-4" />
-          ) : (
-            <Eye aria-hidden="true" className="w-4 h-4" />
+          placeholder="Masukkan 6 digit angka"
+          aria-invalid={hasError}
+          aria-describedby={hasError && errorMessage ? errorId : undefined}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => {
+            setIsFocused(false);
+            onBlur();
+          }}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+            onChange(digits);
+          }}
+          className={`flex-1 min-w-0 py-2.5 bg-transparent text-slate-900 placeholder:text-slate-400 placeholder:tracking-normal placeholder:font-normal placeholder:text-sm sm:placeholder:text-base focus:outline-none disabled:cursor-not-allowed ${
+            value.length > 0
+              ? 'text-base sm:text-lg font-bold tracking-[0.34em] tabular-nums'
+              : 'text-base font-normal tracking-normal'
+          }`}
+        />
+
+        <div className="flex items-center gap-0.5 pr-1.5 shrink-0">
+          {value.length > 0 && !disabled && (
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                inputRef?.current?.focus();
+              }}
+              aria-label="Hapus PIN"
+              title="Hapus PIN"
+              className="min-h-[38px] min-w-[36px] rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3]"
+            >
+              <X aria-hidden="true" className="w-4 h-4" />
+            </button>
           )}
-        </button>
+
+          <span aria-hidden="true" className="h-5 w-px bg-slate-200 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={onToggleShow}
+            disabled={disabled}
+            aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+            title={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+            className="min-h-[38px] min-w-[40px] px-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100/80 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3730A3] disabled:opacity-60"
+          >
+            {showPin ? (
+              <EyeOff aria-hidden="true" className="w-4 h-4" />
+            ) : (
+              <Eye aria-hidden="true" className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 6-segment digit completion meter */}
+      <div aria-hidden="true" className="grid grid-cols-6 gap-1.5 mt-2 px-0.5">
+        {Array.from({ length: 6 }, (_, index) => {
+          const isFilled = index < value.length;
+          return (
+            <span
+              key={index}
+              className={`h-1 rounded-full transition-colors duration-150 ${
+                hasError
+                  ? isFilled
+                    ? 'bg-red-500'
+                    : 'bg-red-200'
+                  : isFilled
+                    ? isComplete
+                      ? 'bg-emerald-500'
+                      : 'bg-[#3730A3]'
+                    : isFocused && index === value.length
+                      ? 'bg-indigo-300'
+                      : 'bg-slate-200'
+              }`}
+            />
+          );
+        })}
       </div>
 
       {hasError && errorMessage && (
