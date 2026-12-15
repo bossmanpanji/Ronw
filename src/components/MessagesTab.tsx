@@ -23,6 +23,7 @@ import type {
   GuildLeagueSignup,
   GuildPlayerMessage,
 } from '../types/signup';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import { JobIcon } from './JobIcon';
 import type { ToastData } from './Toast';
 
@@ -330,6 +331,7 @@ export function MessagesTab({
                   <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                     Pesan Pemain
                   </h2>
+                  <FeatureHelpButton topic="messages" />
                 </div>
 
                 <button

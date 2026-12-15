@@ -29,6 +29,7 @@ import type {
 } from '../types/signup';
 import { downloadFixedPartiesCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import { FixedPartyMemberPickerModal } from './FixedPartyMemberPickerModal';
 import { ModalPortal } from './ModalPortal';
 import type { ToastData } from './Toast';
@@ -434,9 +435,12 @@ export function PartyTetapTab({
     <section aria-labelledby="party-tetap-heading" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="party-tetap-heading" className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">
-            Party Tetap ({parties.length})
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 id="party-tetap-heading" className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">
+              Party Tetap ({parties.length})
+            </h2>
+            <FeatureHelpButton topic="fixed-party" isAdmin={isAdmin} />
+          </div>
           <p className="text-sm text-slate-600 mt-0.5">
             {isAdmin
               ? 'Tambahkan team beserta namanya sendiri, masing-masing 5 anggota dari Daftar Anggota.'

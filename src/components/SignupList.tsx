@@ -21,6 +21,7 @@ import { downloadSignupsCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { EditMemberModal } from './EditMemberModal';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import {
   getJobFilterLabel,
   JobFilterDropdown,
@@ -165,9 +166,12 @@ export function SignupList({
   return (
     <section aria-labelledby="list-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h2 id="list-heading" className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">
-          Daftar Anggota ({signups.length})
-        </h2>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 id="list-heading" className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">
+            Daftar Anggota ({signups.length})
+          </h2>
+          <FeatureHelpButton topic="member-list" isAdmin={isAdmin} />
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button

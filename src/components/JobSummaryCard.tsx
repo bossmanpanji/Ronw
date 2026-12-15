@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { getJobByName, JOBS } from '../constants/jobs';
 import type { GuildLeagueSignup } from '../types/signup';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import { JobIcon } from './JobIcon';
 
 interface JobSummaryCardProps {
@@ -56,9 +57,12 @@ export function JobSummaryCard({ signups, isLoading }: JobSummaryCardProps) {
     <section aria-labelledby="job-summary-heading">
       <div className="bg-white/75 backdrop-blur-md rounded-2xl border border-white/75 ring-1 ring-slate-200/75 shadow-[0_8px_28px_rgb(15,23,42,0.05)] overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200/70 bg-white/40 flex flex-wrap items-center justify-between gap-2">
-          <h2 id="job-summary-heading" className="text-base sm:text-lg font-bold text-slate-900">
-            Ringkasan Komposisi Job
-          </h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 id="job-summary-heading" className="text-base sm:text-lg font-bold text-slate-900">
+              Ringkasan Komposisi Job
+            </h2>
+            <FeatureHelpButton topic="job-summary" />
+          </div>
           <span className="text-xs sm:text-sm font-medium text-slate-600 tabular-nums">
             {signups.length} anggota · {jobCounts.length} job
           </span>

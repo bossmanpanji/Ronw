@@ -21,9 +21,11 @@ import {
   type ActiveGuildEventState,
   type GuildEventKind,
 } from '../utils/guildEvents';
+import { FeatureHelpButton } from './FeatureHelpButton';
 
 interface EventCountdownProps {
   currentUserId?: string;
+  isAdmin?: boolean;
   signups: GuildLeagueSignup[];
   leaves: GuildEventLeave[];
   isCancellingLeave?: boolean;
@@ -78,6 +80,7 @@ const EVENT_VISUALS: Record<
 
 export function EventCountdown({
   currentUserId,
+  isAdmin = false,
   signups,
   leaves,
   isCancellingLeave = false,
@@ -311,6 +314,7 @@ export function EventCountdown({
                         Berlangsung
                       </span>
                     )}
+                    <FeatureHelpButton topic="event-countdown" isAdmin={isAdmin} />
                   </div>
                   <p className="text-xs sm:text-sm text-slate-600">{activeEvent.dateLabelWib}</p>
                 </div>

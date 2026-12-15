@@ -50,6 +50,7 @@ import type {
 } from '../types/signup';
 import { downloadTeamRosterCsv } from '../utils/csv';
 import { reorderList } from '../utils/order';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import { JobIcon } from './JobIcon';
 import { MemberPickerModal } from './MemberPickerModal';
 import { ModalPortal } from './ModalPortal';
@@ -1289,9 +1290,12 @@ export function TeamRosterTab({
     <section aria-labelledby="roster-heading" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="roster-heading" className="text-lg sm:text-xl font-bold text-slate-900">
-            Lineup
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 id="roster-heading" className="text-lg sm:text-xl font-bold text-slate-900">
+              Lineup
+            </h2>
+            <FeatureHelpButton topic="raid-lineup" isAdmin={isAdmin} />
+          </div>
           <p className="text-sm text-slate-600 mt-0.5">
             {isAdmin
               ? `Buat party raid pada Guild League, Siege, maupun Polarity, atur jumlah party (1–8 party), dan isi ${SLOTS_PER_TEAM} anggota per party.`

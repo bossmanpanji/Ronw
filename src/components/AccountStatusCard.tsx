@@ -6,6 +6,7 @@ import {
   type LineupCategoryId,
 } from '../constants/teams';
 import type { AuthUser } from '../types/signup';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import { JobIcon } from './JobIcon';
 
 export interface UserLineupPosition {
@@ -69,9 +70,12 @@ export function AccountStatusCard({
           </div>
 
           <div className="min-w-0 space-y-1.5 pt-0.5">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 break-words">
-              {user.nickname}
-            </h2>
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 break-words">
+                {user.nickname}
+              </h2>
+              <FeatureHelpButton topic="account-status" isAdmin={isAdmin} />
+            </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               <span

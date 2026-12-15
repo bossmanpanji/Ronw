@@ -709,6 +709,7 @@ export default function App() {
 
           <EventCountdown
             currentUserId={session?.user.id}
+            isAdmin={isAdmin}
             signups={orderedSignups}
             leaves={eventLeaves}
             isCancellingLeave={isCancellingLeave}

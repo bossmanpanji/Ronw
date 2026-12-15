@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { saveGuildLogo } from '../lib/supabase';
 import { rasterizeImageForUpload, validateImageUploadFile } from '../utils/image';
+import { FeatureHelpButton } from './FeatureHelpButton';
 import type { ToastData } from './Toast';
 
 const LOGO_STORAGE_KEY = 'javaglitch-guild-logo-v1';
@@ -163,9 +164,12 @@ export function GuildInfoCard({
           )}
 
           <div className="min-w-0 space-y-1">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
-              JAVAGLITCH
-            </h2>
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
+                JAVAGLITCH
+              </h2>
+              <FeatureHelpButton topic="guild-info" isAdmin={isAdmin} />
+            </div>
             <p className="text-sm font-medium text-slate-600">Server Phreeoni</p>
           </div>
         </div>
